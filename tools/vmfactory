@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""vmfactory : outil du professeur pour fabriquer et publier les templates de VM.
+
+    vmfactory check                 vérifie que la machine de build est prête
+    vmfactory list                  templates, builds locaux, versions publiées
+    vmfactory validate <id>         vérifie la syntaxe du builder (à lancer avant le premier build)
+    vmfactory build <id> [--tcg]    installe l'OS automatiquement (Packer + QEMU) -> work/<id>/<horodatage>/disk.qcow2
+    vmfactory publish <id>          convertit le dernier build en VMDK, le copie sur le serveur, régénère catalog.json
+    vmfactory catalog               régénère seulement catalog.json (après modification d'une fonctionnalité)
+    vmfactory prune [--keep N]      supprime les anciennes versions publiées
+    vmfactory new-template <id> --from <modèle>   copie un template existant pour en créer un nouveau
+    vmfactory new-template <id> --manuel          fiche d'un modèle Linux installé à la main (VM maîtresse + preparer.sh)
+
+Bibliothèque standard Python 3.11+ uniquement : rien à installer.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CFG_FILE = ROOT / "config" / "vmfactory.toml"
+OS_SCRIPT = {"linux": "linux.sh", "windows": "windows.ps1", "freebsd": "freebsd.sh"}
+
+
+# ----------------------------------------------------------------- utilitaires
+def die(msg: str, code: int = 1):
+    print(f"ERREUR : {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def load_cfg() -> dict:
+    if not CFG_FILE.exists():
+        die(f"{CFG_FILE} introuvable. Copiez config/vmfactory.example.toml vers config/vmfactory.toml.")
+    with CFG_FILE.open("rb") as f:
+        return tomllib.load(f)
+
+
+def www_root(cfg) -> Path:
+    p = Path(cfg["server"].get("www_root", "server/www"))
+    return p if p.is_absolute() else ROOT / p
+
+
+def load_template(tid: str) -> dict:
+    f = ROOT / "templates" / tid / "template.toml"
+    if not f.exists():
+        die(f"template inconnu : {tid} (dossiers disponibles : {', '.join(all_template_ids()) or 'aucun'})")
+    with f.open("rb") as fh:
+        t = tomllib.load(fh)
+    t.setdefault("id", tid)
+    if t["id"] != tid:
+        die(f"{f} : id = {t['id']!r} différent du nom du dossier {tid!r}")
+    for k in ("name", "os", "builder", "hw"):
+        if k not in t:
+            die(f"{f} : champ obligatoire manquant : {k}")
+    return t
+
+
+def all_template_ids() -> list[str]:
+    d = ROOT / "templates"
+    return sorted(p.name for p in d.iterdir() if (p / "template.toml").exists()) if d.exists() else []
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(4 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run(cmd, **kw):
+    print("$", " ".join(str(c) for c in cmd), flush=True)
+    return subprocess.run([str(c) for c in cmd], **kw)
+
+
+def have(tool: str) -> bool:
+    return shutil.which(tool) is not None
+
+
+# ----------------------------------------------------------------- ISO
+def resolve_iso(t: dict) -> tuple[str, str]:
+    """Retourne (iso_url, iso_checksum) au format attendu par Packer."""
+    iso = t.get("iso", {})
+    kind = iso.get("kind", "file")
+    if kind == "file":
+        p = Path(iso["path"])
+        p = p if p.is_absolute() else ROOT / "isos" / p
+        if not p.exists():
+            die(f"ISO introuvable : {p}\n  -> {iso.get('help', 'placez le fichier ISO à cet endroit')}")
+        sha = iso.get("sha256") or sha256_file(p)
+        if not iso.get("sha256"):
+            print(f"  (somme SHA256 calculée : {sha} — copiez-la dans template.toml pour la figer)")
+        return p.resolve().as_uri(), f"sha256:{sha}"
+    if kind == "url":
+        return iso["url"], f"sha256:{iso['sha256']}"
+    if kind == "listing":  # dossier de miroir avec un fichier SHA256SUMS (ex. cdimage.debian.org)
+        base = iso["base_url"].rstrip("/") + "/"
+        print(f"  Recherche de l'ISO dans {base}SHA256SUMS …")
+        with urllib.request.urlopen(base + "SHA256SUMS", timeout=60) as r:
+            text = r.read().decode()
+        return parse_listing(text, base, iso["pattern"])
+    die(f"{t['id']}: iso.kind inconnu : {kind}")
+
+
+def parse_listing(text: str, base: str, pattern: str) -> tuple[str, str]:
+    rx = re.compile(pattern)
+    found = []
+    for line in text.splitlines():
+        m = re.match(r"^([0-9a-f]{64})\s+\*?(\S+)$", line.strip())
+        if m and rx.fullmatch(m.group(2)):
+            found.append((m.group(2), m.group(1)))
+    if not found:
+        die(f"aucun fichier ne correspond à {pattern!r} dans le SHA256SUMS de {base}")
+    name, sha = sorted(found)[-1]  # le plus récent
+    return base + name, f"sha256:{sha}"
+
+
+# ----------------------------------------------------------------- check
+def cmd_check(args):
+    cfg = load_cfg() if CFG_FILE.exists() else {}
+    ok = True
+
+    def line(name, good, hint=""):
+        nonlocal ok
+        ok &= bool(good)
+        print(f"  [{'OK' if good else '!!'}] {name}" + ("" if good else f"  -> {hint}"))
+
+    print("Machine de build :")
+    line("packer", have("packer"), "https://developer.hashicorp.com/packer/install")
+    line("qemu-system-x86_64", have("qemu-system-x86_64"), "apt install qemu-system-x86")
+    line("qemu-img", have("qemu-img"), "apt install qemu-utils")
+    line("générateur d'ISO (xorriso / genisoimage)", have("xorriso") or have("genisoimage") or have("mkisofs"), "apt install xorriso")
+    kvm = Path("/dev/kvm").exists()
+    line("/dev/kvm (accélération matérielle)", kvm, "activez la virtualisation imbriquée (CPU 'host' sous Proxmox) — sinon build 10x plus lent : utilisez --tcg")
+    line("config/vmfactory.toml", CFG_FILE.exists(), "copiez config/vmfactory.example.toml")
+    if cfg:
+        w = www_root(cfg)
+        line(f"dossier web {w}", w.exists() or True)
+    print("\nTemplates :")
+    for tid in all_template_ids():
+        t = load_template(tid)
+        iso = t.get("iso", {})
+        status = "ISO automatique"
+        if t["builder"] == "manuel":
+            status = "installé à la main (publish --disk)"
+        elif iso.get("kind", "file") == "file":
+            p = Path(iso["path"])
+            p = p if p.is_absolute() else ROOT / "isos" / p
+            status = f"ISO {'présent' if p.exists() else 'MANQUANT : ' + str(p)}"
+            ok &= p.exists()
+        print(f"  - {tid:18} {t['name']}  [{status}]")
+    sys.exit(0 if ok else 1)
+
+
+# ----------------------------------------------------------------- build
+def packer_setup(args, out: Path):
+    """Prépare la commande Packer commune à build et validate. Retourne (builder_dir, base_cmd_args)."""
+    t = load_template(args.id)
+    if t["builder"] == "manuel":
+        die(f"{args.id} est un modèle installé à la main : pas de fabrication automatique. Publiez son disque avec "
+            f"« ./tools/vmfactory publish {args.id} --disk <fichier> » (procédure enseignant, « Ajouter un autre Linux »).")
+    accel = "tcg" if getattr(args, "tcg", False) or not Path("/dev/kvm").exists() else "kvm"
+    iso_url, iso_sum = resolve_iso(t)
+    builder = ROOT / "builders" / t["builder"]
+    if not builder.exists():
+        die(f"builder inconnu : {t['builder']} (dossiers : {', '.join(p.name for p in (ROOT / 'builders').iterdir())})")
+    hw = t["hw"]
+    variables = {
+        "iso_url": iso_url, "iso_checksum": iso_sum,
+        "template_dir": str((ROOT / "templates" / args.id).resolve()),
+        "agents_dir": str((ROOT / "agents").resolve()),
+        "output_dir": str(out), "cpus": hw.get("cpus", 2), "memory": hw.get("memory_mb", 2048),
+        "disk_size": f"{hw.get('disk_gb', 20)}G", "accelerator": accel, "nic_model": hw.get("nic_model", "e1000"),
+        "headless": "false" if getattr(args, "gui", False) else "true",
+        "admin_password": t.get("password", "vagrant"), "admin_user": t.get("user", "vagrant"),
+    }
+    for k, v in t.get("build", {}).items():  # paramètres propres au template
+        variables[k] = v
+    declared = set(re.findall(r'^variable\s+"([^"]+)"', "\n".join(p.read_text() for p in builder.glob("*.pkr.hcl")), re.M))
+    flags = []
+    for k, v in variables.items():
+        if k in declared:
+            flags += ["-var", f"{k}={v}"]
+        else:
+            print(f"  (variable {k} ignorée : non déclarée dans builders/{t['builder']})")
+    return t, builder, flags, accel, iso_url, iso_sum
+
+
+def cmd_validate(args):
+    """Vérifie la syntaxe du builder et des variables SANS rien construire."""
+    if not have("packer"):
+        die("packer introuvable. Lancez « vmfactory check ».")
+    t, builder, flags, *_ = packer_setup(args, ROOT / "work" / args.id / "validate")
+    run(["packer", "init", str(builder)], check=True, cwd=builder)
+    r = run(["packer", "validate", *flags, str(builder)], cwd=builder)
+    sys.exit(r.returncode)
+
+
+def cmd_build(args):
+    cfg = load_cfg()
+    for tool in ("packer", "qemu-img"):
+        if not have(tool):
+            die(f"{tool} introuvable. Lancez « vmfactory check ».")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d.%H%M")
+    out = ROOT / "work" / args.id / stamp
+    out.parent.mkdir(parents=True, exist_ok=True)
+    t, builder, flags, accel, iso_url, iso_sum = packer_setup(args, out)
+    if accel == "tcg":
+        print("ATTENTION : pas de KVM -> émulation logicielle, le build peut durer plusieurs heures.")
+    env = dict(os.environ, PACKER_LOG="1" if args.debug else "0")
+    run(["packer", "init", str(builder)], check=True, cwd=builder)
+    r = run(["packer", "build", "-force", *flags, str(builder)], cwd=builder, env=env)
+    if r.returncode != 0:
+        die(f"le build a échoué (code {r.returncode}). Relancez avec --gui pour voir l'installation à l'écran ou --debug pour les journaux.")
+    disk = out / "disk.qcow2"
+    if not disk.exists():
+        die(f"build terminé mais {disk} est absent (vérifiez vm_name dans le builder)")
+    (out / "build.json").write_text(json.dumps({"template": args.id, "stamp": stamp, "iso_url": iso_url, "iso_checksum": iso_sum}, indent=2))
+    print(f"\nBuild OK : {disk}\nÉtape suivante : vmfactory publish {args.id}")
+
+
+# ----------------------------------------------------------------- publish / catalog
+def latest_build(tid: str) -> Path:
+    d = ROOT / "work" / tid
+    builds = sorted(p for p in d.glob("*") if (p / "disk.qcow2").exists()) if d.exists() else []
+    if not builds:
+        die(f"aucun build pour {tid}. Lancez d'abord : vmfactory build {tid}")
+    return builds[-1]
+
+
+def cmd_publish(args):
+    t = load_template(args.id)
+    cfg = load_cfg()
+    if not have("qemu-img"):
+        die("qemu-img introuvable (apt install qemu-utils)")
+    if args.disk:  # plan B : disque fabriqué à la main (qcow2, vmdk, vdi, vhdx, raw…)
+        src = Path(args.disk).resolve()
+        if not src.exists():
+            die(f"{src} introuvable")
+        version = datetime.now(timezone.utc).strftime("%Y%m%d.%H%M")
+        fmt_args = []
+    else:
+        b = Path(args.build) if args.build else latest_build(args.id)
+        src = b / "disk.qcow2"
+        version = b.name
+        fmt_args = ["-f", "qcow2"]
+    dest = www_root(cfg) / "templates" / args.id / version
+    dest.mkdir(parents=True, exist_ok=True)
+    vmdk = dest / "disk.vmdk"
+    print(f"Conversion de {src} -> VMDK compressé (lisible par VirtualBox ET VMware)…")
+    r = run(["qemu-img", "convert", "-p", *fmt_args, "-O", "vmdk", "-o", "subformat=streamOptimized", src, vmdk])
+    if r.returncode != 0:
+        die("la conversion a échoué")
+    info = json.loads(subprocess.check_output(["qemu-img", "info", "--output=json", str(vmdk)]))
+    meta = {
+        "template": {k: t[k] for k in ("id", "name", "description", "os", "role", "user", "password", "notes", "hw", "agent") if k in t},
+        "version": version,
+        "disk": {"file": f"templates/{args.id}/{version}/disk.vmdk", "size_bytes": vmdk.stat().st_size,
+                 "virtual_size_bytes": info["virtual-size"], "sha256": sha256_file(vmdk)},
+    }
+    (dest / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+    print(f"Publié : {vmdk} ({vmdk.stat().st_size/2**30:.2f} Go)")
+    build_catalog(cfg)
+
+
+def read_feature(d: Path) -> dict:
+    with (d / "feature.toml").open("rb") as f:
+        ft = tomllib.load(f)
+    ft.setdefault("id", d.name)
+    scripts = {}
+    for os_name, fname in OS_SCRIPT.items():
+        if (d / fname).exists():
+            scripts[os_name] = f"features/{ft['id']}/{fname}"
+    for os_name in ft.get("launcher_handled", []):
+        scripts[os_name] = ""  # géré directement par le lanceur (pas de script)
+    return {
+        "id": ft["id"], "name": ft["name"], "description": ft.get("description", ""),
+        "name_en": ft.get("name_en", ""), "description_en": ft.get("description_en", ""),
+        "applies_to": sorted(scripts), "scripts": scripts,
+        # familles Linux pour lesquelles linux.sh est écrit (vide = debian) : « debian », « ubuntu », « redhat »…
+        "families": [str(x) for x in ft.get("families", [])],
+        # « server » / « client » : genre de machine autorisé (vide = tous). Ex. un poste client ne fait pas serveur DHCP.
+        "kinds": ft.get("kinds", []),
+        "auto": bool(ft.get("auto", False)),                # ajoutée d'office (ex. outils invités), cachée dans l'interface
+        "any_network": bool(ft.get("any_network", False)),  # pas besoin d'IP statique
+        "conflicts": [str(c) for c in ft.get("conflicts", [])],  # fonctionnalités incompatibles sur la même VM
+        "params": [{"key": p["key"], "label": p.get("label", p["key"]), "label_en": p.get("label_en", ""), "default": p.get("default", ""), "required": bool(p.get("required", False))} for p in ft.get("param", [])],
+    }
+
+
+def read_script(d: Path) -> dict:
+    """Script d'ajout de logiciel (dossier scripts/<id>/) : installé à la demande dans une VM déjà créée ou adoptée,
+    depuis la partie « Ajouter des logiciels » du lanceur. La version sert à proposer les mises à jour."""
+    with (d / "script.toml").open("rb") as f:
+        st = tomllib.load(f)
+    sid = st.get("id", d.name)
+    files = {}
+    for os_name, fname in OS_SCRIPT.items():
+        if os_name != "freebsd" and (d / fname).exists():
+            files[os_name] = {"path": f"scripts/{sid}/{fname}", "sha256": hashlib.sha256((d / fname).read_bytes()).hexdigest()}
+    if not files:
+        raise SystemExit(f"scripts/{d.name} : ni linux.sh ni windows.ps1")
+    if "version" not in st:
+        raise SystemExit(f"scripts/{d.name}/script.toml : clé « version » manquante")
+    return {
+        "id": sid, "name": st["name"], "description": st.get("description", ""),
+        "name_en": st.get("name_en", ""), "description_en": st.get("description_en", ""),
+        "version": str(st["version"]), "applies_to": sorted(files), "files": files,
+        # familles Linux pour lesquelles linux.sh est écrit (vide = debian) : « debian », « ubuntu », « redhat »…
+        "families": [str(x) for x in st.get("families", [])],
+        # identifiants de scripts ou de fonctionnalités incompatibles sur la même VM (ex. deux serveurs web sur le port 80)
+        "conflicts": [str(c) for c in st.get("conflicts", [])],
+        "kinds": st.get("kinds", []),
+        "duration": st.get("duration", ""),
+        # texte affiché après une installation réussie ({ip} = adresse de la VM)
+        "message": st.get("message", ""), "message_en": st.get("message_en", ""),
+        "params": [{"key": p["key"], "label": p.get("label", p["key"]), "label_en": p.get("label_en", ""), "default": str(p.get("default", "")), "required": bool(p.get("required", False))}
+                   for p in st.get("param", [])],
+    }
+
+
+def template_kind(tid: str) -> str:
+    """Genre de machine (« server », « client » ou vide), lu dans le template.toml actuel (pas besoin de republier) :
+    clé « kind », sinon « windows_kind » de la section [build] des modèles Windows."""
+    p = ROOT / "templates" / tid / "template.toml"
+    if not p.exists():
+        return ""
+    with p.open("rb") as f:
+        tt = tomllib.load(f)
+    return tt.get("kind") or tt.get("build", {}).get("windows_kind", "")
+
+
+def template_family(tid: str) -> str:
+    """Famille d'un modèle Linux (« debian », « ubuntu », « redhat »…), lue dans le template.toml actuel ; vide = debian."""
+    p = ROOT / "templates" / tid / "template.toml"
+    if not p.exists():
+        return ""
+    with p.open("rb") as f:
+        return str(tomllib.load(f).get("family", ""))
+
+
+def pfsense_dns(net):
+    v = net.get("pfsense_dns", ["86.54.11.1"])
+    if isinstance(v, str):
+        v = [x for x in v.replace(",", " ").split()]
+    return [str(x).strip() for x in v if str(x).strip()]
+
+
+def template_texts_en(tid: str) -> dict:
+    """Textes anglais du modèle (name_en, description_en, notes_en), lus dans le template.toml actuel."""
+    p = ROOT / "templates" / tid / "template.toml"
+    if not p.exists():
+        return {}
+    with p.open("rb") as f:
+        tt = tomllib.load(f)
+    return {k: tt[k] for k in ("name_en", "description_en", "notes_en") if tt.get(k)}
+
+
+def build_catalog(cfg):
+    www = www_root(cfg)
+    templates = []
+    for tdir in sorted((www / "templates").glob("*")):
+        versions = sorted(v for v in tdir.glob("*") if (v / "meta.json").exists())
+        if not versions:
+            continue
+        meta = json.loads((versions[-1] / "meta.json").read_text())
+        t = dict(meta["template"])
+        hw = t.pop("hw")
+        t["kind"] = template_kind(tdir.name)
+        t["family"] = template_family(tdir.name)
+        t.update(template_texts_en(tdir.name))
+        templates.append({**t, "version": meta["version"], "disk": meta["disk"], "hw": {
+            "cpus": hw.get("cpus", 2), "memory_mb": hw.get("memory_mb", 2048), "firmware": "bios", "disk_bus": "sata",
+            "nic_model": hw.get("nic_model", "e1000"), "graphics": hw.get("graphics", "vga"),
+            "vbox_ostype": hw["vbox_ostype"], "vmware_guestos": hw["vmware_guestos"], "max_nics": hw.get("max_nics", 1)}})
+    features = []
+    fdir = ROOT / "features"
+    for d in sorted(fdir.glob("*")):
+        if not (d / "feature.toml").exists():
+            continue
+        f = read_feature(d)
+        features.append(f)
+        out = www / "features" / f["id"]
+        out.mkdir(parents=True, exist_ok=True)
+        for fname in OS_SCRIPT.values():
+            if (d / fname).exists():
+                shutil.copy2(d / fname, out / fname)
+    scripts = []
+    sout = www / "scripts"
+    if sout.exists():
+        shutil.rmtree(sout)                       # un script retiré du dépôt disparaît aussi du site
+    for d in sorted((ROOT / "scripts").glob("*")) if (ROOT / "scripts").exists() else []:
+        if not (d / "script.toml").exists():
+            continue
+        sc = read_script(d)
+        scripts.append(sc)
+        (sout / sc["id"]).mkdir(parents=True, exist_ok=True)
+        for os_name in sc["files"]:
+            shutil.copy2(d / OS_SCRIPT[os_name], sout / sc["id"] / OS_SCRIPT[os_name])
+    # Guide de l'étudiant (PDF) proposé en téléchargement sur la page d'accueil.
+    # Seul ce guide est publié : la procédure enseignant reste hors du site (détails du serveur).
+    guide = ROOT / "docs" / "pdf" / "Guide-etudiant-VM-Factory.pdf"
+    if guide.exists():
+        (www / "docs").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(guide, www / "docs" / guide.name)
+    launcher = {}
+    vfile = www / "launcher" / "version.json"
+    if vfile.exists():
+        launcher = json.loads(vfile.read_text())   # version du dernier lanceur compilé (tools/build-launcher.sh)
+    net = cfg.get("network", {})
+    acc = cfg.get("account", {})
+    catalog = {
+        "schema": 1, "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "templates": templates, "features": features, "scripts": scripts, "launcher": launcher,
+        "network": {"dns": net.get("dns", ""), "subnets": net.get("subnet", []),
+                    # serveurs DNS des pfSense déployés (absent = 86.54.11.1 ; [] = résolution par pfSense lui-même)
+                    "pfsense_dns": pfsense_dns(net)},
+        # compte proposé par défaut dans les VM Linux (section [account] de vmfactory.toml)
+        "account": {"user": acc.get("user", "labo"), "password": acc.get("password", "P@ssw0rd")},
+    }
+    www.mkdir(parents=True, exist_ok=True)
+    tmp = www / "catalog.json.tmp"
+    tmp.write_text(json.dumps(catalog, indent=2, ensure_ascii=False))
+    tmp.replace(www / "catalog.json")  # remplacement atomique : jamais de catalogue à moitié écrit
+    print(f"catalog.json : {len(templates)} template(s), {len(features)} fonctionnalité(s), {len(scripts)} script(s)")
+
+
+def cmd_catalog(args):
+    build_catalog(load_cfg())
+
+
+def cmd_prune(args):
+    cfg = load_cfg()
+    for tdir in sorted((www_root(cfg) / "templates").glob("*")):
+        versions = sorted(v for v in tdir.glob("*") if v.is_dir())
+        for old in versions[: max(0, len(versions) - args.keep)]:
+            print(f"suppression {old}")
+            shutil.rmtree(old)
+    build_catalog(cfg)
+
+
+def cmd_list(args):
+    cfg = load_cfg() if CFG_FILE.exists() else None
+    print(f"{'template':18} {'OS':8} {'builder':10} {'dernier build':16} publié")
+    for tid in all_template_ids():
+        t = load_template(tid)
+        w = ROOT / "work" / tid
+        builds = sorted(p.name for p in w.glob("*") if (p / "disk.qcow2").exists()) if w.exists() else []
+        pub = []
+        if cfg:
+            pub = sorted(p.name for p in (www_root(cfg) / "templates" / tid).glob("*")) if (www_root(cfg) / "templates" / tid).exists() else []
+        print(f"{tid:18} {t['os']:8} {t['builder']:10} {(builds[-1] if builds else '-'):16} {', '.join(pub) or '-'}")
+
+
+SCRIPT_TOML = """name = "{name}"
+name_en = "{name}"
+description = "Ce que le script installe, en une phrase."
+description_en = "What the script installs, in one sentence."
+version = "1.0"          # à augmenter à chaque modification : les lanceurs proposent alors la mise à jour
+duration = "2 à 5 min"
+# conflicts = ["nginx"]  # scripts ou fonctionnalités incompatibles sur la même VM
+message = "Installé. Ouvrez http://{{ip}}/ depuis une VM du même réseau."
+message_en = "Installed. Open http://{{ip}}/ from a VM on the same network."
+
+# Paramètres saisis dans le lanceur, reçus par le script dans des variables VMF_P_<CLÉ EN MAJUSCULES>
+# [[param]]
+# key = "port"
+# label = "Port d'écoute"
+# label_en = "Listening port"
+# default = "80"
+"""
+
+SCRIPT_SH = """#!/bin/bash
+# {name} : exécuté en root dans la VM par la partie « Ajouter des logiciels » du lanceur.
+# Doit pouvoir être relancé sans risque (mise à jour, nouvel essai). Code de sortie non nul = échec.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+# apt-get install -y …
+echo "{name} installé"
+"""
+
+SCRIPT_PS1 = """# {name} : exécuté en administrateur dans la VM par la partie « Ajouter des logiciels » du lanceur.
+# Doit pouvoir être relancé sans risque (mise à jour, nouvel essai). Erreur non rattrapée = échec.
+$ErrorActionPreference = 'Stop'
+Write-Host "{name} installé"
+"""
+
+
+def cmd_new_script(args):
+    d = ROOT / "scripts" / args.id
+    if d.exists():
+        raise SystemExit(f"{d} existe déjà")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.id):
+        raise SystemExit("identifiant : minuscules, chiffres et tirets (ex. glpi, serveur-ftp)")
+    d.mkdir(parents=True)
+    name = args.name or args.id
+    (d / "script.toml").write_text(SCRIPT_TOML.format(name=name))
+    if args.os in ("linux", "both"):
+        (d / "linux.sh").write_text(SCRIPT_SH.format(name=name))
+    if args.os in ("windows", "both"):
+        (d / "windows.ps1").write_text(SCRIPT_PS1.format(name=name), encoding="utf-8-sig")
+    print(f"créé : {d} — complétez les fichiers, puis : ./tools/vmfactory catalog")
+
+
+MANUAL_TEMPLATE = """# Modèle Linux installé à la main (VM maîtresse + preparer.sh). Procédure enseignant : « Ajouter un autre Linux ».
+id = "{id}"
+name = "{id} (à renommer)"
+name_en = "{id} (to rename)"
+description = "Décrire le système en une phrase (affichée aux élèves)."
+description_en = "Describe the system in one sentence (shown to students)."
+os = "linux"
+role = "endpoint"
+# Famille : celle affichée par preparer.sh à la fin (« debian », « ubuntu », « redhat »…). Les logiciels de la partie 4
+# et les fonctionnalités ne sont proposés que s'ils sont prévus pour cette famille (clé « families » de leur fiche).
+family = "debian"
+# Installé à la main : pas de fabrication automatique (« vmfactory build » ne s'applique pas).
+builder = "manuel"
+# Compte créé à l'installation de la VM maîtresse (le lanceur le renomme si l'élève en choisit un autre)
+user = "labo"
+password = "P@ssw0rd"
+notes = "Connexion : labo / P@ssw0rd (sudo demande ce mot de passe). Clavier AZERTY."
+notes_en = "Login: labo / P@ssw0rd (sudo asks for this password). AZERTY keyboard."
+
+[hw]
+cpus = 2
+memory_mb = 2048
+disk_gb = 20             # taille du disque de la VM maîtresse
+nic_model = "e1000"
+max_nics = 1
+vbox_ostype = "Linux_64" # valeur affichée par preparer.sh (ou « VBoxManage list ostypes »)
+vmware_guestos = "other5xlinux-64"
+"""
+
+
+def cmd_new(args):
+    dst = ROOT / "templates" / args.id
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,30}", args.id):
+        die("id : minuscules, chiffres et tirets seulement")
+    if dst.exists():
+        die(f"{dst} existe déjà")
+    if args.manual:
+        dst.mkdir(parents=True)
+        (dst / "template.toml").write_text(MANUAL_TEMPLATE.format(id=args.id))
+        print(f"Créé : {dst / 'template.toml'}\nRemplissez-le (nom, description, famille, matériel : valeurs affichées par "
+              f"preparer.sh), puis : ./tools/vmfactory publish {args.id} --disk <disque envoyé>")
+        return
+    if not args.src:
+        die("indiquez --from <modèle existant> (copie) ou --manuel (modèle installé à la main)")
+    src = ROOT / "templates" / args.src
+    if not src.exists():
+        die(f"modèle introuvable : {args.src}")
+    if dst.exists():
+        die(f"{dst} existe déjà")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,30}", args.id):
+        die("id : minuscules, chiffres et tirets seulement")
+    shutil.copytree(src, dst)
+    f = dst / "template.toml"
+    txt = re.sub(r'^id\s*=.*$', f'id = "{args.id}"', f.read_text(), count=1, flags=re.M)
+    f.write_text(txt)
+    print(f"Créé : {dst}\nÉditez {f} (nom, ISO, matériel) et les fichiers de réponses, puis : vmfactory build {args.id}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Fabrique et publie les templates de VM", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    sp.add_parser("check").set_defaults(fn=cmd_check)
+    sp.add_parser("list").set_defaults(fn=cmd_list)
+    p = sp.add_parser("build"); p.add_argument("id"); p.add_argument("--tcg", action="store_true", help="sans KVM (lent)")
+    p.add_argument("--gui", action="store_true", help="affiche la fenêtre de la VM pendant l'installation"); p.add_argument("--debug", action="store_true"); p.set_defaults(fn=cmd_build)
+    p = sp.add_parser("validate"); p.add_argument("id"); p.set_defaults(fn=cmd_validate)
+    p = sp.add_parser("publish"); p.add_argument("id"); p.add_argument("--build", help="dossier de build précis"); p.add_argument("--disk", help="importer un disque existant (plan B) au lieu du dernier build"); p.set_defaults(fn=cmd_publish)
+    sp.add_parser("catalog").set_defaults(fn=cmd_catalog)
+    p = sp.add_parser("prune"); p.add_argument("--keep", type=int, default=2); p.set_defaults(fn=cmd_prune)
+    p = sp.add_parser("new-script", help="crée le squelette d'un script d'ajout de logiciel"); p.add_argument("id")
+    p.add_argument("--name", help="nom affiché"); p.add_argument("--os", choices=["linux", "windows", "both"], default="linux"); p.set_defaults(fn=cmd_new_script)
+    p = sp.add_parser("new-template"); p.add_argument("id"); p.add_argument("--from", dest="src")
+    p.add_argument("--manuel", dest="manual", action="store_true", help="modèle Linux installé à la main (VM maîtresse + preparer.sh)"); p.set_defaults(fn=cmd_new)
+    args = ap.parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()

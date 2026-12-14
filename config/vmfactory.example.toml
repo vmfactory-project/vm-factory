@@ -1,0 +1,41 @@
+# Copiez ce fichier en config/vmfactory.toml puis adaptez-le.
+
+[server]
+# Adresse que les étudiants utiliseront. Utilisez de préférence un NOM (DNS ou fichier hosts),
+# pas une IP : si l'IP du serveur change, il suffit de mettre à jour le DNS.
+url = "https://vmfactory.labo.internal"
+# Dossier publié par le serveur web (relatif à la racine du projet)
+www_root = "server/www"
+
+[account]
+# Compte de connexion des VM (sauf pfSense) ; l'élève peut en choisir un autre dans le lanceur.
+# Linux : le compte du modèle est renommé. Windows : ce compte est créé (administrateur local) en plus de celui du modèle.
+# Après modification : ./tools/vmfactory catalog (ni rebuild des images, ni du lanceur).
+user = "labo"
+password = "P@ssw0rd"
+
+[network]
+# DNS donné aux VM derrière pfSense. Vide = l'adresse de pfSense sur leur réseau (recommandé).
+dns = ""
+# Serveurs DNS des pfSense déployés (Système > Configuration générale) : pfSense leur transmet les requêtes des VM.
+# Ligne absente = 86.54.11.1 ; [] = pfSense résout lui-même (serveurs racines + DNS reçus sur le WAN).
+# Ne s'applique qu'aux pfSense créés après « ./tools/vmfactory catalog ».
+pfsense_dns = ["86.54.11.1"]
+
+# Plan d'adressage derrière pfSense. L'ordre compte : le 1er réseau devient le "LAN" de pfSense
+# (celui depuis lequel on peut ouvrir son interface web). em1 = 1er, em2 = 2e, em3 = 3e.
+# Ici lan_server est en premier : l'interface web de pfSense s'ouvre donc depuis lan_server.
+[[network.subnet]]
+name = "lan_server"
+cidr = "10.10.10.0/24"
+gateway = "10.10.10.1"
+
+[[network.subnet]]
+name = "lan_client"
+cidr = "10.10.20.0/24"
+gateway = "10.10.20.1"
+
+[[network.subnet]]
+name = "lan_dmz"
+cidr = "10.10.30.0/24"
+gateway = "10.10.30.1"

@@ -1,0 +1,33 @@
+id = "win-server-2025"
+name = "Windows Server 2025 (Standard avec expérience utilisateur)"
+name_en = "Windows Server 2025 (Standard with Desktop Experience)"
+description = "Windows Server 2025 prêt pour AD DS, DHCP, DNS. WinRM/Bureau à distance activés."
+description_en = "Windows Server 2025 ready for AD DS, DHCP, DNS. WinRM/Remote Desktop enabled."
+os = "windows"
+role = "endpoint"
+builder = "windows"
+user = "Administrateur"
+password = "P@ssw0rd"
+notes = "Connexion : labo / P@ssw0rd, ou Administrateur / P@ssw0rd. Clavier AZERTY."
+notes_en = "Login: labo / P@ssw0rd, or Administrateur / P@ssw0rd. AZERTY keyboard."
+
+[hw]
+cpus = 2
+memory_mb = 4096
+disk_gb = 60
+nic_model = "e1000e"   # pilote natif de Windows ; même puce sous QEMU et VMware
+max_nics = 1
+vbox_ostype = "Windows2022_64"
+vmware_guestos = "windows2022srvnext-64"
+
+# Les ISO Windows ne se téléchargent pas automatiquement (licence). Placez le fichier dans isos/.
+[iso]
+kind = "file"
+path = "win-server-2025.iso"
+# sha256 = "..."     # facultatif mais recommandé : figez la somme de votre ISO
+help = "Téléchargez l'ISO d'évaluation (ou votre ISO sous licence) et nommez-la isos/win-server-2025.iso"
+
+[build]
+image_index = "2"   # numéro de l'édition dans install.wim (voir docs/WINDOWS.md pour le vérifier)
+product_key = "TVRH6-WHNXV-R9WG3-9XRFY-MY832"                                      # vide = évaluation ; sinon clé de votre licence
+windows_kind = "server"

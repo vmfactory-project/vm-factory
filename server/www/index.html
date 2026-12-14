@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VM Factory – Laboratoires de machines virtuelles</title>
+<style>
+ :root{--bg:#f5f6f8;--card:#fff;--ink:#1c2330;--mute:#5d6778;--line:#dde1e8;--acc:#1b5fd1}
+ @media (prefers-color-scheme:dark){:root{--bg:#141821;--card:#1c222e;--ink:#e8ecf3;--mute:#9aa4b5;--line:#2e3646;--acc:#6ea0ff}}
+ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",sans-serif}
+ main{max-width:1840px;margin:0 auto;padding:28px 24px 60px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:14px;align-items:start}
+ .grid section{margin-bottom:0;height:100%;box-sizing:border-box} .grid+.grid{margin-top:14px} h1{font-size:24px;margin:0 0 4px} .sub{color:var(--mute);margin:0 0 22px}
+ section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+ h2{font-size:16px;margin:0 0 8px} a{color:var(--acc)} code{background:var(--bg);padding:1px 6px;border-radius:5px}
+ .dl a{display:inline-block;margin:4px 8px 4px 0;padding:8px 14px;border:1px solid var(--acc);border-radius:8px;text-decoration:none;font-weight:600}
+ .dl .row{display:flex;flex-wrap:wrap;align-items:center} #guide{margin-left:auto;margin-right:0;border-style:dashed;font-weight:500}
+ .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+ #lang{font:600 13px system-ui,sans-serif;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:50%;width:40px;height:40px;cursor:pointer;flex:none}
+ .credit{margin-top:14px;text-align:center;color:var(--mute);font-size:14px}
+ .credit a{text-decoration:none;font-weight:600;border-bottom:1px dotted var(--acc)} .credit a:hover{border-bottom-style:solid}
+ table{width:100%;border-collapse:collapse;font-size:14px} td,th{text-align:left;padding:5px 4px;border-bottom:1px solid var(--line)} .mute{color:var(--mute)}
+</style></head><body><main>
+<div class="top"><div><h1><span style="color:var(--acc)">VM</span> Factory</h1><p class="sub" data-t="sub">Vos machines virtuelles de travaux pratiques, prêtes en quelques minutes.</p></div>
+<button id="lang" type="button" title="Language / Langue">EN</button></div>
+
+<div class="grid">
+<section class="dl"><h2 data-t="h1">1. Téléchargez le lanceur</h2>
+ <div class="row"><a href="/launcher/vmfactory-windows-amd64.exe">Windows 10 / 11</a>
+ <a href="/launcher/vmfactory-linux-amd64">Linux</a>
+ <a id="guide" href="/docs/Guide-etudiant-VM-Factory.pdf" target="_blank" rel="noopener" data-t="guide">Guide de l'étudiant (PDF)</a></div>
+ <p class="mute" data-t="req">Prérequis : <b>VirtualBox 7</b> <em>ou</em> <b>VMware Workstation</b> installé (un seul des deux). Aucun autre logiciel.</p></section>
+
+<section><h2 data-t="h2">2. Lancez-le</h2>
+ <p data-t="run">Double-cliquez (Windows) ou exécutez-le dans un terminal (Linux). Une page s'ouvre dans votre navigateur : choisissez votre hyperviseur,
+ ajoutez vos machines, cochez les fonctionnalités voulues, puis « Créer ». Les images sont téléchargées une seule fois.</p>
+ <p class="mute" data-t="ss">Windows peut afficher « SmartScreen a protégé votre PC » : cliquez sur <i>Informations complémentaires</i> puis <i>Exécuter quand même</i>
+ (le programme est fourni par votre établissement).</p></section>
+</div>
+
+<div class="grid">
+<section><h2 data-t="h3">Modèles disponibles</h2><table><thead><tr><th data-t="c1">Modèle</th><th>Version</th><th data-t="c3">Taille</th></tr></thead><tbody id="t"></tbody></table>
+ <p class="mute" id="gen"></p></section>
+
+<section><h2 data-t="h4">Certificat de l'établissement</h2>
+ <p data-t="ca">Pour ne plus voir d'avertissement de sécurité dans votre navigateur sur les sites de l'établissement, installez le certificat racine
+ <a href="/ca/Labo-CA.crt">Labo-CA.crt</a> :</p>
+ <ul data-t="caw"><li><b>Windows</b> : double-cliquez sur le fichier → <i>Installer le certificat</i> → <i>Utilisateur actuel</i> →
+  <i>Placer tous les certificats dans le magasin suivant</i> → <b>Autorités de certification racines de confiance</b>.</li>
+ <li><b>Linux</b> : <code>sudo cp Labo-CA.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates</code>
+  (Firefox : <i>Paramètres → Vie privée et sécurité → Certificats → Importer</i>).</li></ul>
+ <p class="mute" data-t="cal">Le lanceur n'en a pas besoin : il connaît déjà ce certificat.</p></section>
+</div>
+
+<!-- Auteurs du projet (signature autorisée par l'enseignant) -->
+<section class="credit"><span data-t="by">Réalisé par</span> <a href="https://julien-chatillon.com" target="_blank" rel="noopener">Julien CHATILLON</a>
+ <span data-t="and">et</span> <a href="https://francois-ferment.fr" target="_blank" rel="noopener">François FERMENT</a></section>
+
+
+
+<script>
+// Langue : choix mémorisé dans ce navigateur, sinon celle du navigateur. Seuls les textes de cette page changent.
+let L = "fr"; try { L = localStorage.getItem("vmf-lang") || (navigator.language.startsWith("fr") ? "fr" : "en"); } catch (e) {}
+const EN = {
+ sub: "Your lab virtual machines, ready in a few minutes.",
+ h1: "1. Download the launcher",
+ guide: "Student guide (PDF, in French)",
+ req: "Requirements: <b>VirtualBox 7</b> <em>or</em> <b>VMware Workstation</b> installed (only one of them). No other software.",
+ h2: "2. Run it",
+ run: "Double-click it (Windows) or run it in a terminal (Linux). A page opens in your browser: choose your hypervisor, add your machines, tick the features you want, then “Create”. Images are downloaded only once.",
+ ss: "Windows may show “Windows protected your PC”: click <i>More info</i> then <i>Run anyway</i> (the program is provided by your organization).",
+ h3: "Available templates", c1: "Template", c3: "Size",
+ h4: "Root certificate",
+ ca: "To stop seeing security warnings in your browser on the organization's websites, install the root certificate <a href=\"/ca/Labo-CA.crt\">Labo-CA.crt</a>:",
+ caw: "<li><b>Windows</b>: double-click the file → <i>Install Certificate</i> → <i>Current User</i> → <i>Place all certificates in the following store</i> → <b>Trusted Root Certification Authorities</b>.</li><li><b>Linux</b>: <code>sudo cp Labo-CA.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates</code> (Firefox: <i>Settings → Privacy &amp; Security → Certificates → Import</i>).</li>",
+ cal: "The launcher doesn't need it: it already knows this certificate.",
+ by: "Made by", and: "and",
+};
+let CAT = null;
+function render() {
+ document.documentElement.lang = L;
+ document.getElementById("lang").textContent = L === "en" ? "FR" : "EN";
+ document.title = L === "en" ? "VM Factory – Virtual machine labs" : "VM Factory – Laboratoires de machines virtuelles";
+ for (const e of document.querySelectorAll("[data-t]")) { if (!e.dataset.fr) e.dataset.fr = e.innerHTML; e.innerHTML = L === "en" ? EN[e.dataset.t] : e.dataset.fr; }
+ const t = document.getElementById("t"), gen = document.getElementById("gen");
+ if (CAT === false) { gen.textContent = L === "en" ? "Catalog unavailable." : "Catalogue indisponible."; return; }
+ if (!CAT) return;
+ t.replaceChildren();
+ for (const x of CAT.templates) { const tr = document.createElement("tr");
+  const gb = (x.disk.size_bytes / 2 ** 30).toFixed(1);
+  for (const v of [(L === "en" && x.name_en) || x.name, x.version, L === "en" ? gb + " GB" : gb.replace(".", ",") + " Go"]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); }
+  t.append(tr); }
+ gen.textContent = CAT.generated ? (L === "en" ? "Catalog generated on " : "Catalogue généré le ") + new Date(CAT.generated).toLocaleString(L === "en" ? "en-GB" : "fr-FR") : "";
+}
+document.getElementById("lang").onclick = () => { L = L === "en" ? "fr" : "en"; try { localStorage.setItem("vmf-lang", L); } catch (e) {} render(); };
+render();
+// ?v= : le guide est recopié à chaque « vmfactory catalog » ; le navigateur reprend ainsi toujours la dernière version
+fetch("/catalog.json").then(r => r.json()).then(c => { CAT = c; if (c.generated) document.getElementById("guide").href += "?v=" + encodeURIComponent(c.generated); render(); }).catch(() => { CAT = false; render(); });
+</script></main></body></html>

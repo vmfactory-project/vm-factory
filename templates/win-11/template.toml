@@ -1,0 +1,31 @@
+id = "win-11"
+name = "Windows 11 (poste client)"
+name_en = "Windows 11 (client workstation)"
+description = "Windows 11 Pro, prêt à joindre un domaine. Contrôles TPM/Secure Boot contournés (BIOS)."
+description_en = "Windows 11 Pro, ready to join a domain. TPM/Secure Boot checks bypassed (BIOS)."
+os = "windows"
+role = "endpoint"
+builder = "windows"
+user = "labo"
+password = "P@ssw0rd"
+notes = "Connexion : labo / P@ssw0rd (administrateur local). Clavier AZERTY."
+notes_en = "Login: labo / P@ssw0rd (local administrator). AZERTY keyboard."
+
+[hw]
+cpus = 2
+memory_mb = 4096
+disk_gb = 64
+nic_model = "e1000e"   # pilote natif de Windows ; même puce sous QEMU et VMware
+max_nics = 1
+vbox_ostype = "Windows11_64"
+vmware_guestos = "windows11-64"
+
+[iso]
+kind = "file"
+path = "win-11.iso"
+help = "Placez l'ISO Windows 11 (Entreprise d'évaluation ou sous licence) dans isos/win-11.iso"
+
+[build]
+image_index = "6"   # numéro de l'édition dans install.wim (voir docs/WINDOWS.md pour le vérifier)
+product_key = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
+windows_kind = "client"

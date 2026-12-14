@@ -1,0 +1,23 @@
+id = "almalinux"
+name = "AlmaLinux 10 – serveur (ligne de commande)"
+name_en = "AlmaLinux 10 – server (command line)"
+description = "AlmaLinux 10, famille Red Hat (dnf, SELinux), sans interface graphique, SSH activé."
+description_en = "AlmaLinux 10, Red Hat family (dnf, SELinux), no graphical interface, SSH enabled."
+os = "linux"
+role = "endpoint"
+kind = "server"
+family = "redhat"
+builder = "manuel"
+user = "labo"
+password = "P@ssw0rd"
+notes = "Connexion : labo / P@ssw0rd (sudo demande ce mot de passe). Clavier AZERTY."
+notes_en = "Login: labo / P@ssw0rd (sudo asks for this password). AZERTY keyboard."
+
+[hw]
+cpus = 2
+memory_mb = 2048
+disk_gb = 20
+nic_model = "e1000"
+max_nics = 1
+vbox_ostype = "RedHat_64"
+vmware_guestos = "rhel9-64"

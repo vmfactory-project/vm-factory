@@ -1,0 +1,39 @@
+name = "Serveur DHCP Kea"
+name_en = "Kea DHCP server"
+description = "Installe Kea, le serveur DHCP de Red Hat 10 (l'ancien ISC DHCP n'y existe plus), et distribue une plage d'adresses : sur le réseau de la VM, ou sur un autre réseau via le relais DHCP de pfSense."
+description_en = "Installs Kea, the Red Hat 10 DHCP server (the old ISC DHCP no longer exists there), and hands out an address range: on the VM's network, or on another network through the pfSense DHCP relay."
+version = "1.0"
+duration = "1 à 2 min"
+families = ["redhat"]
+message = "Serveur DHCP Kea actif (plage et options : voir le journal). Un seul serveur DHCP par réseau : désactivez celui de pfSense pour le réseau servi. Pour servir un autre réseau, activez le relais DHCP de pfSense vers {ip}."
+message_en = "Kea DHCP server running (range and options: see the log). Only one DHCP server per network: disable pfSense's for the served network. To serve another network, enable the pfSense DHCP relay to {ip}."
+
+[[param]]
+key = "range_start"
+label = "Début de plage (vide = réseau de la VM + .100 ; une adresse d'un autre réseau = ce réseau est servi par le relais)"
+label_en = "Range start (empty = VM's network + .100; an address of another network = that network is served through the relay)"
+default = ""
+
+[[param]]
+key = "range_end"
+label = "Fin de plage (vide = réseau servi + .200)"
+label_en = "Range end (empty = served network + .200)"
+default = ""
+
+[[param]]
+key = "gateway"
+label = "Passerelle distribuée (vide = pfSense : réseau servi + .1)"
+label_en = "Distributed gateway (empty = pfSense: served network + .1)"
+default = ""
+
+[[param]]
+key = "dns"
+label = "Serveur DNS distribué (vide = la passerelle)"
+label_en = "Distributed DNS server (empty = the gateway)"
+default = ""
+
+[[param]]
+key = "domain"
+label = "Nom de domaine distribué"
+label_en = "Distributed domain name"
+default = "labo.internal"

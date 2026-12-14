@@ -1,0 +1,9 @@
+name = "Serveur web Apache"
+name_en = "Apache web server"
+description = "Installe Apache avec PHP et une page d'accueil indiquant le nom et l'adresse de la machine."
+description_en = "Installs Apache with PHP and a home page showing the machine's name and address."
+version = "1.0"
+duration = "1 à 3 min"
+conflicts = ["nginx", "web-server"]   # même port 80 (la fonctionnalité « Serveur web » installe Nginx)
+message = "Apache est installé. Ouvrez http://{ip}/ depuis une VM du même réseau."
+message_en = "Apache is installed. Open http://{ip}/ from a VM on the same network."

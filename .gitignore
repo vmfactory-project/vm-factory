@@ -1,0 +1,22 @@
+work/
+isos/*.iso
+isos/*.gz
+config/vmfactory.toml
+server/.env
+server/ca/*.crt
+server/www/templates/
+server/www/launcher/
+server/www/catalog.json
+server/www/features/
+server/www/scripts/
+server/www/docs/
+launcher/internal/fetch/ca.pem
+__pycache__/
+server/caddy_data.tgz
+server/certs/
+server/www/ca/
+
+# ressources Windows générées par tools/build-launcher.sh
+launcher/*.syso
+launcher/winres/build.rc
+config/ca/*.crt
