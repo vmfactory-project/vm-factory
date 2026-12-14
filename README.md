@@ -3,24 +3,42 @@
 Réalisé par [Julien CHATILLON](https://julien-chatillon.com) et [François FERMENT](https://francois-ferment.fr) (voir [`AUTEURS.md`](AUTEURS.md)).
 
 **VM Factory** fabrique des **machines virtuelles prêtes à l'emploi** (Windows Server 2025, Windows 11, pfSense,
-Debian en ligne de commande, Debian avec bureau, AlmaLinux), les publie sur **votre propre serveur en HTTPS**, et permet
-à n'importe qui de monter **un laboratoire complet sur son PC** (VirtualBox *ou* VMware) en quelques clics : réseau
-derrière pfSense, adresses IP statiques, DHCP / DNS / Active Directory déjà installés si on le souhaite.
+Debian en ligne de commande, Debian avec bureau, AlmaLinux) et permet de monter **un laboratoire complet sur son PC**
+(VirtualBox *ou* VMware) en quelques clics : réseau derrière pfSense, adresses IP statiques, DHCP / DNS / Active
+Directory déjà installés si on le souhaite.
+
+Il s'utilise **seul sur votre PC**, ou avec un **serveur** pour distribuer les mêmes machines à tout un groupe.
 
 **Pour qui ?**
 
-* **Formateurs et écoles** : distribuer à tout un groupe des environnements de TP identiques, sans installation manuelle.
-* **Équipes techniques** : monter rapidement un environnement de test ou de démonstration reproductible.
 * **Autodidactes et passionnés de homelab** : s'entraîner sur Active Directory, pfSense, Linux ou la supervision sans
   passer des heures à installer les machines.
+* **Équipes techniques** : monter rapidement un environnement de test ou de démonstration reproductible.
+* **Formateurs et écoles** : distribuer à tout un groupe des environnements de TP identiques, sans installation manuelle.
 
 > **Prendre en main le projet :** lire d'abord [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md) (mettre à jour le serveur,
 > vérifier une modification), puis [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (fonctionnement).
 
+## Faut-il un serveur ?
+
+**Non.** VM Factory a deux parties :
+
+1. **La fabrication des images** (`tools/vmfactory build` puis `publish`) : à faire une fois par modèle, sur une machine
+   Linux capable de virtualisation (KVM). Votre propre PC sous Linux, ou une VM Linux, suffit.
+2. **Le lanceur** : il crée les VM sur votre PC, dans VirtualBox ou VMware. Il récupère les images auprès d'un simple
+   dossier servi en HTTP : un serveur web local d'une ligne (`python3 -m http.server`) fait parfaitement l'affaire.
+
+Le serveur permanent (Apache en HTTPS) ne sert qu'à **distribuer** les images et le lanceur à plusieurs personnes.
+
+| Usage | Ce qu'il vous faut |
+|---|---|
+| **Personnel** (un seul PC) | Une machine Linux pour fabriquer les images, puis un serveur web local et le lanceur sur votre PC |
+| **Partagé** (classe, équipe) | Une machine de fabrication + un serveur Apache en HTTPS pour distribuer à tout le monde |
+
 ## Fonctionnement
 
 ```
-  CÔTÉ ADMINISTRATEUR (serveur VM Factory)
+  FABRICATION (une fois, sur une machine Linux)
  ┌─────────────────────────────────────────────────┐
  │ ISO ──► vmfactory build ──► disk.qcow2          │
  │         (Packer + QEMU/KVM, installation        │
@@ -29,13 +47,12 @@ derrière pfSense, adresses IP statiques, DHCP / DNS / Active Directory déjà i
  │ vmfactory publish ──► disk.vmdk + catalogue     │
  │         (1 seul fichier par VM, lisible par     │
  │          VirtualBox ET VMware)                  │
- │ Apache (HTTPS, votre certificat)                │
  └────────────────────────┬────────────────────────┘
-                          │ HTTPS
+                          │ HTTP (local)  ou  HTTPS (serveur partagé)
                           ▼
-  CÔTÉ UTILISATEUR (sur son PC)
+  UTILISATION (sur le PC)
  ┌─────────────────────────────────────────────────┐
- │ 1. télécharge le lanceur (vmfactory.exe)        │
+ │ 1. ouvre le lanceur                             │
  │ 2. choisit : hyperviseur, VM, réseau,           │
  │    fonctionnalités                              │
  │ 3. le lanceur télécharge UNE fois chaque image, │
@@ -44,7 +61,47 @@ derrière pfSense, adresses IP statiques, DHCP / DNS / Active Directory déjà i
  └─────────────────────────────────────────────────┘
 ```
 
-## Démarrage rapide (installation d'un serveur neuf)
+Une fois les images téléchargées, le lanceur les garde en cache : il fonctionne ensuite **hors ligne**, même si le
+serveur (local ou distant) est arrêté.
+
+## Démarrage rapide : usage personnel (sans serveur)
+
+Sur une machine Linux (Debian 12/13 recommandée) avec la virtualisation activée :
+
+```bash
+# 1. Installer les outils et préparer la configuration
+sudo ./tools/setup-build-host.sh                   # Packer, QEMU, Go, Python
+cp config/vmfactory.example.toml config/vmfactory.toml
+#    dans config/vmfactory.toml, mettez : url = "http://127.0.0.1:8080"
+./tools/vmfactory check                            # tout est-il prêt ?
+
+# 2. Fabriquer et publier les images (Debian d'abord : c'est le plus simple pour valider la chaîne)
+#    Les ISO Windows et pfSense sont à déposer dans isos/ (voir docs/WINDOWS.md et docs/PFSENSE.md)
+./tools/vmfactory build debian-cli                 # ~10-15 min
+./tools/vmfactory publish debian-cli               # -> server/www/
+
+# 3. Compiler le lanceur (Windows + Linux)
+./tools/build-launcher.sh                          # -> server/www/launcher/vmfactory-*
+./tools/vmfactory catalog
+
+# 4. Servir les images en local (terminal à laisser ouvert)
+cd server/www && python3 -m http.server 8080 --bind 127.0.0.1
+```
+
+Dans un second terminal, lancez le lanceur :
+
+```bash
+./server/www/launcher/vmfactory-linux-amd64
+```
+
+L'interface s'ouvre dans le navigateur et affiche « Serveur 127.0.0.1:8080 · connecté ».
+
+* **Lanceur déjà compilé avec une autre adresse** : ajoutez simplement l'option `-server http://127.0.0.1:8080`.
+* **Sous Windows** : même principe, avec `vmfactory-windows-amd64.exe -server http://<adresse>:8080`.
+* **Partager avec d'autres PC du réseau local** : remplacez `--bind 127.0.0.1` par `--bind 0.0.0.0`, puis lancez les
+  autres lanceurs avec `-server http://<IP-de-votre-PC>:8080`.
+
+## Démarrage rapide : usage partagé (serveur HTTPS)
 
 ```bash
 # 0. Sur une VM Debian 12/13 avec virtualisation imbriquée activée (CPU « host »)
@@ -73,6 +130,12 @@ d'accueil leur propose le lanceur à télécharger.
 
 Pour **mettre à jour** un serveur déjà installé avec une nouvelle version du projet : `./tools/deploy.sh ~/vmfactory.zip`
 (voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md)).
+
+## Images Windows
+
+Les images ne sont pas fournies dans ce dépôt : chacun fabrique les siennes à partir de ses propres ISO. Pour Windows,
+c'est aussi une obligation : la licence Microsoft interdit de redistribuer des images Windows. Les ISO d'évaluation
+officielles (90 jours pour Windows 11, 180 jours pour Windows Server) suffisent pour démarrer (voir docs/WINDOWS.md).
 
 ## Où lire quoi
 
