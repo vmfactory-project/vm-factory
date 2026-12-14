@@ -2,32 +2,52 @@
 
 Réalisé par [Julien CHATILLON](https://julien-chatillon.com) et [François FERMENT](https://francois-ferment.fr) (voir [`AUTEURS.md`](AUTEURS.md)).
 
-> **Reprendre le projet :** lire d'abord [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md) (mettre à jour le serveur,
+**VM Factory** fabrique des **machines virtuelles prêtes à l'emploi** (Windows Server 2025, Windows 11, pfSense,
+Debian en ligne de commande, Debian avec bureau, AlmaLinux), les publie sur **votre propre serveur en HTTPS**, et permet
+à n'importe qui de monter **un laboratoire complet sur son PC** (VirtualBox *ou* VMware) en quelques clics : réseau
+derrière pfSense, adresses IP statiques, DHCP / DNS / Active Directory déjà installés si on le souhaite.
+
+**Pour qui ?**
+
+* **Formateurs et écoles** : distribuer à tout un groupe des environnements de TP identiques, sans installation manuelle.
+* **Équipes techniques** : monter rapidement un environnement de test ou de démonstration reproductible.
+* **Autodidactes et passionnés de homelab** : s'entraîner sur Active Directory, pfSense, Linux ou la supervision sans
+  passer des heures à installer les machines.
+
+> **Prendre en main le projet :** lire d'abord [`docs/MAINTENANCE.md`](docs/MAINTENANCE.md) (mettre à jour le serveur,
 > vérifier une modification), puis [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (fonctionnement).
 
-Fabrique des **machines virtuelles de TP** (Windows Server 2025, Windows 11, pfSense, Debian CLI, Debian avec bureau),
-les publie sur un **serveur interne en HTTPS**, et permet aux étudiants de monter **leur propre laboratoire** sur leur PC
-(VirtualBox *ou* VMware) en quelques clics : réseau derrière pfSense, adresses IP statiques, DHCP / DNS / Active Directory
-déjà installés si on le souhaite.
+## Fonctionnement
 
 ```
-   CÔTÉ PROFESSEUR (serveur srv-vmfactory, VM Proxmox)          CÔTÉ ÉTUDIANT (sur son PC)
- ┌──────────────────────────────────────────────┐          ┌─────────────────────────────────┐
- │ ISO ──► vmfactory build ──► disk.qcow2       │          │ 1. télécharge  vmfactory.exe    │
- │          (Packer + QEMU/KVM, installation    │          │ 2. choisit : hyperviseur, VM,   │
- │           100 % automatique)                 │          │    réseau, fonctionnalités      │
- │                │                             │  HTTPS   │ 3. le lanceur télécharge UNE    │
- │ vmfactory publish ──► disk.vmdk + catalog    │ ───────► │    fois chaque image, crée les  │
- │      (1 seul fichier par VM, lisible par     │          │    VM et leur donne leur config │
- │       VirtualBox ET VMware)                  │          │ 4. les VM se configurent seules │
- │ Apache (HTTPS, certificat de l'établissement)        │          └─────────────────────────────────┘
- └──────────────────────────────────────────────┘
+  CÔTÉ ADMINISTRATEUR (serveur VM Factory)
+ ┌─────────────────────────────────────────────────┐
+ │ ISO ──► vmfactory build ──► disk.qcow2          │
+ │         (Packer + QEMU/KVM, installation        │
+ │          100 % automatique)                     │
+ │                  │                              │
+ │ vmfactory publish ──► disk.vmdk + catalogue     │
+ │         (1 seul fichier par VM, lisible par     │
+ │          VirtualBox ET VMware)                  │
+ │ Apache (HTTPS, votre certificat)                │
+ └────────────────────────┬────────────────────────┘
+                          │ HTTPS
+                          ▼
+  CÔTÉ UTILISATEUR (sur son PC)
+ ┌─────────────────────────────────────────────────┐
+ │ 1. télécharge le lanceur (vmfactory.exe)        │
+ │ 2. choisit : hyperviseur, VM, réseau,           │
+ │    fonctionnalités                              │
+ │ 3. le lanceur télécharge UNE fois chaque image, │
+ │    crée les VM et leur donne leur configuration │
+ │ 4. les VM se configurent seules                 │
+ └─────────────────────────────────────────────────┘
 ```
 
 ## Démarrage rapide (installation d'un serveur neuf)
 
 ```bash
-# 0. Sur une VM Debian 12/13 dans Proxmox (CPU « host », voir docs/PROXMOX.md)
+# 0. Sur une VM Debian 12/13 avec virtualisation imbriquée activée (CPU « host »)
 sudo ./tools/setup-build-host.sh                   # Packer, QEMU, Go, Python
 cp config/vmfactory.example.toml config/vmfactory.toml   # puis adaptez l'URL du serveur
 ./tools/vmfactory check                            # tout est-il prêt ?
@@ -40,15 +60,16 @@ cp config/vmfactory.example.toml config/vmfactory.toml   # puis adaptez l'URL du
 ./tools/vmfactory publish debian-cli
 #    … puis debian-gui, win-server-2025, win-11, pfsense
 
-# 3. Serveur HTTPS (Apache + certificat délivré par l'établissement, voir docs/SERVEUR-APACHE.md)
+# 3. Serveur HTTPS (Apache + votre certificat, voir docs/SERVEUR-APACHE.md)
 sudo ./tools/setup-apache.sh
 
-# 4. Lanceur étudiant (adresse du serveur + certificat de l'établissement embarqués)
+# 4. Lanceur (adresse du serveur + certificat embarqués)
 ./tools/build-launcher.sh                          # -> server/www/launcher/vmfactory-*
 ./tools/vmfactory catalog
 ```
 
-Les étudiants ouvrent `https://vmfactory.labo.internal/` : page d'accueil avec le lanceur à télécharger.
+Les utilisateurs ouvrent ensuite l'adresse de votre serveur (par exemple `https://vmfactory.labo.internal/`) : une page
+d'accueil leur propose le lanceur à télécharger.
 
 Pour **mettre à jour** un serveur déjà installé avec une nouvelle version du projet : `./tools/deploy.sh ~/vmfactory.zip`
 (voir [docs/MAINTENANCE.md](docs/MAINTENANCE.md)).
@@ -63,16 +84,15 @@ Pour **mettre à jour** un serveur déjà installé avec une nouvelle version du
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Écrire ou modifier un script de la partie 4 « Ajouter des logiciels » |
 | [docs/ADD-TEMPLATE.md](docs/ADD-TEMPLATE.md) | **Ajouter un nouvel OS** ou une nouvelle fonctionnalité |
 | [docs/SERVEUR-APACHE.md](docs/SERVEUR-APACHE.md) | Le serveur web (Apache, certificat) |
-| [docs/PROXMOX.md](docs/PROXMOX.md) | Créer la VM serveur, virtualisation imbriquée, environnement de test |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | ISO, licences, outils invités, dépannage |
 | [docs/PFSENSE.md](docs/PFSENSE.md) | ISO, installation automatique, plan B manuel, fonctionnement |
 | [docs/RISKS.md](docs/RISKS.md) | Défis de conception et points fragiles |
-| `docs/pdf/` | Guide étudiant et procédure enseignant (PDF ; sources dans `docs/guide-etudiant/` et `docs/procedure-enseignant/`) |
+| `docs/pdf/` | Guide d'utilisation du lanceur et procédure d'administration du serveur (PDF ; sources dans `docs/guide-etudiant/` et `docs/procedure-enseignant/`) |
 
 ## Arborescence
 
 ```
-tools/vmfactory          CLI du professeur (check, validate, build, publish, catalog, prune, new-template, new-script)
+tools/vmfactory          outil d'administration (check, validate, build, publish, catalog, prune, new-template, new-script)
 tools/verifier.sh        vérifie tout le projet (tests du lanceur, scripts, fichiers .toml) avant une livraison
 tools/deploy.sh          applique une nouvelle version (zip) sur le serveur, sans laisser de fichiers périmés
 templates/<id>/          UN dossier par type de VM : template.toml (+ fichiers de réponses)
@@ -80,7 +100,7 @@ builders/<famille>/      COMMENT installer une famille d'OS (debian, windows, pf
 agents/{linux,windows,freebsd}/   petits programmes à l'intérieur des VM qui appliquent la configuration au 1er démarrage
 features/<id>/           fonctionnalités choisies à la création (dhcp-server, dns-server, ad-ds, ad-join, web-server…)
 scripts/<id>/            logiciels ajoutés après coup (partie 4 : GLPI, Zabbix, WordPress, Samba, Docker…)
-launcher/                le lanceur étudiant (Go, sans dépendance) + son interface web locale
+launcher/                le lanceur (Go, sans dépendance) + son interface web locale
 server/                  configuration Apache + page d'accueil + dossier publié (www/)
 config/  isos/  work/    configuration, ISO fournis par vous, résultats de build
 ```
