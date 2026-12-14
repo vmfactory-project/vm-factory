@@ -1,4 +1,4 @@
-# VM Factory
+# VM Factory 
 
 Réalisé par [Julien CHATILLON](https://julien-chatillon.com) et [François FERMENT](https://francois-ferment.fr) (voir [`AUTEURS.md`](AUTEURS.md)).
 
