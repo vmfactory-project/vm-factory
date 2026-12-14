@@ -2,6 +2,8 @@
 
 Réalisé par [Julien CHATILLON](https://julien-chatillon.com) et [François FERMENT](https://francois-ferment.fr) (voir [`AUTEURS.md`](AUTEURS.md)).
 
+<p align="center"><img src="docs/guide-etudiant/ecran-1.png" alt="Interface du lanceur VM Factory" width="900"></p>
+
 **VM Factory** fabrique des **machines virtuelles prêtes à l'emploi** (Windows Server 2025, Windows 11, pfSense,
 Debian en ligne de commande, Debian avec bureau, AlmaLinux) et permet de monter **un laboratoire complet sur son PC**
 (VirtualBox *ou* VMware) en quelques clics : réseau derrière pfSense, adresses IP statiques, DHCP / DNS / Active
