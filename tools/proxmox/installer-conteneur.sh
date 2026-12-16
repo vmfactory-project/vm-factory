@@ -6,6 +6,10 @@
 #
 #   bash vmfactory-conteneur-<version>.sh                          installation (questions posées une à une)
 #   bash vmfactory-conteneur-<version>.sh --mettre-a-jour <CTID>   mise à jour du conteneur <CTID> (données gardées)
+#   bash vmfactory-conteneur-<version>.sh --nom <CTID> <nom>       donne un nom à la page (ex. vmfactory.maison.internal) :
+#                                                                  nouveau certificat, donc NOUVELLE empreinte
+#   bash vmfactory-conteneur-<version>.sh --tailscale <CTID>       relie le conteneur à Tailscale (accès à distance,
+#                                                                  nœuds sur d'autres réseaux, adresse https://….ts.net)
 #
 # Ce que fait l'installation :
 #   - télécharge le modèle Debian 13 de Proxmox s'il n'est pas déjà là ;
@@ -13,8 +17,10 @@
 #   - y applique les mises à jour de Debian et active les mises à jour de sécurité automatiques ;
 #   - y installe le serveur VM Factory comme service (compte système « vmfactory », sans droits root),
 #     joignable en HTTPS sur le port 8443, connexion obligatoire ;
-#   - affiche l'adresse, l'empreinte du certificat et le CODE DE PREMIÈRE CONNEXION.
-# Rien n'est modifié sur le nœud en dehors du nouveau conteneur et du modèle Debian téléchargé.
+#   - affiche l'adresse, l'empreinte du certificat et le CODE DE PREMIÈRE CONNEXION ;
+#   - si demandé : un nom pour la page, et Tailscale dans le conteneur.
+# Rien n'est modifié sur le nœud en dehors du nouveau conteneur et du modèle Debian téléchargé (avec Tailscale : deux
+# lignes ajoutées à /etc/pve/lxc/<CTID>.conf, qui autorisent l'interface VPN du conteneur).
 # Tout retirer : sur le nœud, pct stop <CTID> puis pct destroy <CTID> ; supprimer ce paquet de /root.
 #
 # Réalisé par Julien CHATILLON et François FERMENT.
@@ -28,9 +34,9 @@ die() { echo; echo "ÉCHEC : $*" >&2; exit 1; }
 # Tout arrêt imprévu dit où il a eu lieu (au lieu de s'arrêter sans un mot)
 trap 'echo "ÉCHEC inattendu (ligne $LINENO) : l'\''installation s'\''arrête. Envoyez ce message et les lignes au-dessus." >&2' ERR
 step() { echo; echo "== $*"; }
-ask() { # ask VARIABLE "question" "valeur proposée"
-  local answer
-  if [ -n "${3:-}" ]; then read -r -p "$2 [$3] : " answer; else read -r -p "$2 : " answer; fi
+ask() { # ask VARIABLE "question" "valeur proposée" (fin de saisie = valeur proposée)
+  local answer=""
+  if [ -n "${3:-}" ]; then read -r -p "$2 [$3] : " answer || true; else read -r -p "$2 : " answer || true; fi
   printf -v "$1" '%s' "${answer:-${3:-}}"
 }
 ip2int() { local IFS=. a b c d; read -r a b c d <<< "$1"; echo $(( (a << 24) | (b << 16) | (c << 8) | d )); }
@@ -60,10 +66,12 @@ for c in pct pveam pvesh pvesm; do command -v "$c" >/dev/null || die "commande $
 [ "$(uname -m)" = x86_64 ] || die "seuls les nœuds x86_64 (amd64) sont pris en charge."
 
 # ct : commande dans le conteneur ; un échec est expliqué (commande et code). ctq : la même, sans message (tests).
-ctq() { pct exec "$CTID" -- "$@"; }
+# (grep sans -q dans les tubes : avec pipefail, -q peut faire échouer la commande qui écrit.)
+# Langue neutre : celle du nœud n'existe pas dans le conteneur (sinon « locale: Cannot set LC_… »).
+ctq() { pct exec "$CTID" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 "$@"; }
 ct() {
   local rc=0
-  pct exec "$CTID" -- "$@" || rc=$?
+  pct exec "$CTID" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 "$@" || rc=$?
   [ "$rc" = 0 ] || echo "Commande en échec dans le conteneur $CTID (code $rc) : $*" >&2
   return "$rc"
 }
@@ -88,7 +96,7 @@ wait_service() {
     sleep 1
     if ctq systemctl is-active --quiet vmfactory && ctq bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null; then return 0; fi
   done
-  if ctq journalctl -u vmfactory -n 30 -o cat 2>/dev/null | grep -q -E "NAMESPACE|226"; then
+  if ctq journalctl -u vmfactory -n 30 -o cat 2>/dev/null | grep -E "NAMESPACE|226" >/dev/null; then
     echo "Le conteneur refuse certaines protections de systemd : elles sont retirées (le service reste sans droits root)."
     ct mkdir -p /etc/systemd/system/vmfactory.service.d
     printf '[Service]\nProtectSystem=no\nProtectHome=no\nPrivateTmp=no\nPrivateDevices=no\nProtectKernelTunables=no\nProtectControlGroups=no\nRestrictNamespaces=no\n' > "$TMP/sansbac.conf"
@@ -105,6 +113,100 @@ wait_service() {
   die "service vmfactory arrêté (détails ci-dessus)."
 }
 
+valid_name() { [[ ${#1} -le 253 && $1 =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]]; }
+
+# Service systemd de VM Factory ; $1 = adresses et noms du certificat (séparés par des virgules).
+write_unit() {
+  cat > "$TMP/vmfactory.service" <<EOF
+[Unit]
+Description=VM Factory (édition perso)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vmfactory
+Group=vmfactory
+WorkingDirectory=$DATA
+ExecStart=$OPT/vmf-serveur -donnees $DATA -ecoute :$PORT -projet $OPT/projet -noms $1
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+ReadWritePaths=$DATA
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  pct push "$CTID" "$TMP/vmfactory.service" /etc/systemd/system/vmfactory.service --perms 0644
+  ct systemctl daemon-reload
+}
+
+# Conteneur démarré et réseau prêt (après un démarrage ou un redémarrage)
+wait_ct() {
+  local i
+  for i in $(seq 1 60); do
+    if ctq bash -c 'ip -4 route | grep -q "^default"' 2>/dev/null; then sleep 2; return 0; fi
+    sleep 1
+  done
+  die "le conteneur $CTID ne démarre pas (voir son journal dans l'interface de Proxmox)."
+}
+
+# Adresse Tailscale de la page (vide si Tailscale n'est pas installé ou pas connecté)
+ts_name() {
+  ctq tailscale status --json 2>/dev/null | awk '/"Self":/ { s = 1 } s && /"DNSName"/ { gsub(/[",]/, "", $2); sub(/\.$/, "", $2); print $2; exit }' || true
+}
+
+# Relie le conteneur à Tailscale : interface VPN autorisée, paquet officiel, connexion, puis « tailscale serve »
+# (https://<nom>.<réseau>.ts.net, certificat reconnu par les navigateurs, géré par Tailscale).
+enable_tailscale() {
+  local conf=/etc/pve/lxc/$CTID.conf
+  local l1='lxc.cgroup2.devices.allow: c 10:200 rwm' l2='lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file'
+  step "Tailscale dans le conteneur $CTID"
+  if ! grep -qxF "$l1" "$conf"; then
+    echo "Autorisation de l'interface VPN (/dev/net/tun) dans $conf, puis redémarrage du conteneur…"
+    # avant la première section d'instantané ([nom]) s'il y en a : sinon les lignes ne s'appliqueraient qu'à l'instantané
+    awk -v l1="$l1" -v l2="$l2" '/^\[/ && !d { print l1; print l2; d = 1 } { print } END { if (!d) { print l1; print l2 } }' "$conf" > "$TMP/ct.conf"
+    cat "$TMP/ct.conf" > "$conf"
+    if pct status "$CTID" | grep running >/dev/null; then pct reboot "$CTID"; else pct start "$CTID"; fi
+    wait_ct
+  fi
+  ctq test -c /dev/net/tun || die "l'interface /dev/net/tun n'apparaît pas dans le conteneur $CTID."
+  if ! ctq bash -c 'command -v tailscale' >/dev/null 2>&1; then
+    echo "Installation de Tailscale (dépôt officiel pkgs.tailscale.com)…"
+    ct bash -c 'export DEBIAN_FRONTEND=noninteractive; . /etc/os-release
+      apt-get update -q && apt-get install -y -q curl ca-certificates &&
+      curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg &&
+      curl -fsSL "https://pkgs.tailscale.com/stable/debian/$VERSION_CODENAME.tailscale-keyring.list" -o /etc/apt/sources.list.d/tailscale.list &&
+      apt-get update -q && apt-get install -y -q tailscale &&
+      echo "Unattended-Upgrade::Origins-Pattern { \"origin=Tailscale\"; };" > /etc/apt/apt.conf.d/52vmfactory-tailscale' \
+      || die "installation de Tailscale impossible (le conteneur a-t-il accès à Internet ?)."
+  fi
+  ct systemctl enable --now tailscaled
+  if ! ctq tailscale status >/dev/null 2>&1; then
+    echo
+    echo "Connexion à votre réseau Tailscale : OUVREZ LE LIEN qui va s'afficher dans votre navigateur, et connectez-vous."
+    echo "(le script attend jusqu'à 15 minutes)"
+    ctq tailscale up --hostname="$(ctq hostname)" --timeout=15m \
+      || { echo "ATTENTION : connexion à Tailscale non faite. Pour réessayer : bash $SELF --tailscale $CTID"; return 0; }
+  fi
+  echo "Conteneur connecté à Tailscale : $(ctq tailscale ip -4 2>/dev/null | head -n 1)"
+  echo "Publication de la page sur Tailscale (https, certificat fourni par Tailscale)…"
+  if ctq timeout 120 tailscale serve --bg "https+insecure://localhost:$PORT" >/dev/null 2>&1; then
+    echo "Page publiée sur Tailscale."
+  else
+    echo "ATTENTION : la page n'est pas publiée sur Tailscale. Dans la console Tailscale (page DNS), activez « MagicDNS »"
+    echo "  et « HTTPS Certificates », puis relancez : bash $SELF --tailscale $CTID"
+    echo "  En attendant, la page reste accessible par l'adresse Tailscale du conteneur, port $PORT."
+  fi
+}
+
 show_access() { # adresse, empreinte, code
   local fp code
   fp=$(ctq journalctl -u vmfactory -o cat 2>/dev/null | sed -n 's/^Empreinte du certificat : //p' | tail -n 1)
@@ -113,7 +215,13 @@ show_access() { # adresse, empreinte, code
   echo "================================================================================"
   echo " VM Factory $VERSION est prêt dans le conteneur $CTID."
   echo
+  local ts
+  ts=$(ts_name)
   [ -n "${1:-}" ] && echo " Adresse : https://$1:$PORT/"
+  [ -n "${2:-}" ] && echo " Avec son nom : https://$2:$PORT/   (une fois ce nom déclaré dans votre DNS ou votre fichier hosts)"
+  if [ -n "$ts" ] && ctq tailscale serve status 2>/dev/null | grep -F ":$PORT" >/dev/null; then
+    echo " Par Tailscale : https://$ts/   (certificat reconnu par le navigateur, aucune empreinte à comparer)"
+  fi
   echo " Empreinte du certificat (à comparer dans le navigateur) :"
   echo "   ${fp:-(introuvable : pct exec $CTID -- journalctl -u vmfactory | grep Empreinte)}"
   if [ -n "$code" ]; then
@@ -125,23 +233,53 @@ show_access() { # adresse, empreinte, code
   echo "================================================================================"
 }
 
-# --- Mise à jour d'un conteneur existant ---
-if [ "${1:-}" = "--mettre-a-jour" ]; then
-  CTID=${2:-}
-  [[ $CTID =~ ^[0-9]+$ ]] || die "indiquez le numéro du conteneur : --mettre-a-jour 120"
+# --- Options sur un conteneur existant ---
+existing() { # existing CTID : contrôles communs, et réglages actuels du conteneur
+  CTID=$1
+  [[ $CTID =~ ^[0-9]+$ ]] || die "indiquez le numéro du conteneur (ex. 120)."
   pct status "$CTID" >/dev/null 2>&1 || die "conteneur $CTID introuvable sur ce nœud."
-  pct status "$CTID" | grep -q running || { step "Démarrage du conteneur $CTID"; pct start "$CTID"; sleep 3; }
+  pct status "$CTID" | grep running >/dev/null || { step "Démarrage du conteneur $CTID"; pct start "$CTID"; wait_ct; }
   ctq test -x "$OPT/vmf-serveur" || die "le conteneur $CTID ne contient pas VM Factory ($OPT/vmf-serveur)."
-  step "Mise à jour de VM Factory vers $VERSION (données gardées : comptes, serveurs, dispositions)"
-  ct systemctl stop vmfactory
-  push_files
-  ct systemctl start vmfactory
-  wait_service
   IP=$(ctq hostname -I 2>/dev/null | awk '{print $1}')
-  show_access "$IP"
-  exit 0
-fi
-[ -z "${1:-}" ] || die "option inconnue : $1 (seule option : --mettre-a-jour <CTID>)"
+  HOST=$(ctq hostname)
+  NAME=$(ctq sed -n 's/^ExecStart=.* -noms //p' /etc/systemd/system/vmfactory.service 2>/dev/null | tr ',' '\n' | grep -E '[a-z]' | grep -vx -- "$HOST" | head -n 1 || true)
+}
+case "${1:-}" in
+  --mettre-a-jour)
+    existing "${2:-}"
+    step "Mise à jour de VM Factory vers $VERSION (données gardées : comptes, serveurs, dispositions)"
+    ct systemctl stop vmfactory
+    push_files
+    ct systemctl start vmfactory
+    wait_service
+    show_access "$IP" "$NAME"
+    exit 0 ;;
+  --nom)
+    existing "${2:-}"
+    NAME=$(printf '%s' "${3:-}" | tr 'A-Z' 'a-z')
+    valid_name "$NAME" || die "nom invalide : « ${3:-} » (ex. vmfactory.maison.internal : minuscules, chiffres, tirets et points)."
+    step "Nom de la page : $NAME"
+    echo "Le certificat est recréé avec ce nom : son EMPREINTE CHANGE, et le navigateur vous redemandera de l'accepter."
+    ask OK "Continuer ? (oui/non)" "oui"
+    [ "$OK" = oui ] || die "rien n'a été modifié."
+    write_unit "$IP,$HOST,$NAME"
+    ct systemctl stop vmfactory
+    ct rm -f "$DATA/certificat.pem" "$DATA/cle.pem"
+    ct systemctl start vmfactory
+    wait_service
+    show_access "$IP" "$NAME"
+    echo
+    echo "Déclarez ensuite ce nom avec l'adresse $IP : pfSense (Services > DNS Resolver > Host Overrides), Pi-hole ou"
+    echo "AdGuard Home (enregistrement DNS local), ou une ligne « $IP $NAME » dans le fichier hosts de chaque PC."
+    exit 0 ;;
+  --tailscale)
+    existing "${2:-}"
+    enable_tailscale
+    show_access "$IP" "$NAME"
+    exit 0 ;;
+  "") ;;
+  *) die "option inconnue : $1 (options : --mettre-a-jour <CTID>, --nom <CTID> <nom>, --tailscale <CTID>)" ;;
+esac
 
 # --- Questions ---
 step "Réglages du conteneur (Entrée = valeur proposée entre crochets)"
@@ -164,7 +302,7 @@ DEF=${STORES[0]}; for s in "${STORES[@]}"; do [ "$s" = local-lvm ] && DEF=local-
 echo "  Stockages possibles : ${STORES[*]}"
 while :; do
   ask STORE "Stockage du disque du conteneur (4 Go)" "$DEF"
-  printf '%s\n' "${STORES[@]}" | grep -qx -- "$STORE" && break
+  printf '%s\n' "${STORES[@]}" | grep -x -- "$STORE" >/dev/null && break
   echo "  Choisissez un des stockages listés."
 done
 
@@ -173,7 +311,7 @@ mapfile -t BRIDGES < <(ls /sys/class/net | grep -E '^vmbr[0-9]+$' || true)
 echo "  Ponts réseau : ${BRIDGES[*]}  (vmbr0 = en général le réseau de la box ; un autre pont pour un réseau derrière un pfSense)"
 while :; do
   ask BRIDGE "Pont réseau du conteneur" "${BRIDGES[0]}"
-  printf '%s\n' "${BRIDGES[@]}" | grep -qx -- "$BRIDGE" && break
+  printf '%s\n' "${BRIDGES[@]}" | grep -x -- "$BRIDGE" >/dev/null && break
   echo "  Choisissez un des ponts listés."
 done
 ask VLAN "Numéro de VLAN (vide : aucun)" ""
@@ -230,6 +368,20 @@ while :; do
   valid_ip "$DNS" && break
   echo "  Adresse invalide (en général, la même que la passerelle)."
 done
+echo "  Facultatif : un nom pour la page (ex. vmfactory.maison.internal). Il faudra le déclarer ensuite dans votre DNS"
+echo "  (pfSense, Pi-hole, AdGuard…) ou dans le fichier hosts de vos PC. Entrée = pas de nom (adresse seule)."
+while :; do
+  ask NAME "Nom de la page" ""
+  NAME=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z')
+  { [ -z "$NAME" ] || valid_name "$NAME"; } && break
+  echo "  Nom invalide : minuscules, chiffres, tirets et points (ex. vmfactory.maison.internal)."
+done
+echo "  Tailscale dans le conteneur : accès à distance par une adresse https://….ts.net (certificat reconnu), et accès"
+echo "  aux nœuds situés sur d'autres réseaux par leur adresse Tailscale. Il faut un compte Tailscale."
+while :; do
+  ask TS "Relier ce conteneur à Tailscale ? (oui/non)" "non"
+  { [ "$TS" = oui ] || [ "$TS" = non ]; } && break
+done
 if ping -c 1 -W 1 "$IP" >/dev/null 2>&1; then
   echo "  ATTENTION : l'adresse $IP répond déjà au ping : un autre appareil l'utilise peut-être."
   ask OK "Continuer quand même ? (oui/non)" "non"
@@ -241,6 +393,7 @@ NET="name=eth0,bridge=$BRIDGE,ip=$CIDR,gw=$GW"
 echo
 echo "Récapitulatif : conteneur $CTID « $HOST », disque $STORE (4 Go), 1 cœur, 512 Mo,"
 echo "  réseau $BRIDGE${VLAN:+ (VLAN $VLAN)}, adresse $CIDR, passerelle $GW, DNS $DNS, démarrage avec le nœud."
+echo "  Nom de la page : ${NAME:-aucun}. Tailscale : $TS."
 ask OK "Créer le conteneur ? (oui/non)" "oui"
 [ "$OK" = oui ] || die "installation annulée (rien n'a été créé)."
 
@@ -252,11 +405,11 @@ TSTORE=${TSTORES[0]}; for s in "${TSTORES[@]}"; do [ "$s" = local ] && TSTORE=lo
 TPL=$(pveam list "$TSTORE" 2>/dev/null | awk '{print $1}' | grep -E '/debian-13-standard_.*_amd64\.tar\.(zst|gz|xz)$' | sort -V | tail -n 1 || true)
 if [ -z "$TPL" ]; then
   pveam update >/dev/null || die "impossible de mettre à jour la liste des modèles (le nœud a-t-il accès à Internet ?)."
-  NAME=$(pveam available --section system | awk '{print $2}' | grep -E '^debian-13-standard_.*_amd64\.tar\.(zst|gz|xz)$' | sort -V | tail -n 1 || true)
-  [ -n "$NAME" ] || die "modèle Debian 13 introuvable dans la liste de Proxmox."
-  echo "Téléchargement de $NAME dans $TSTORE…"
-  pveam download "$TSTORE" "$NAME" || die "téléchargement du modèle impossible."
-  TPL="$TSTORE:vztmpl/$NAME"
+  TNAME=$(pveam available --section system | awk '{print $2}' | grep -E '^debian-13-standard_.*_amd64\.tar\.(zst|gz|xz)$' | sort -V | tail -n 1 || true)
+  [ -n "$TNAME" ] || die "modèle Debian 13 introuvable dans la liste de Proxmox."
+  echo "Téléchargement de $TNAME dans $TSTORE…"
+  pveam download "$TSTORE" "$TNAME" || die "téléchargement du modèle impossible."
+  TPL="$TSTORE:vztmpl/$TNAME"
 fi
 echo "Modèle : $TPL"
 
@@ -307,38 +460,11 @@ step "Installation de VM Factory $VERSION"
 ct bash -c "id vmfactory >/dev/null 2>&1 || useradd --system --home-dir $DATA --shell /usr/sbin/nologin vmfactory"
 ct install -d -m 0700 -o vmfactory -g vmfactory "$DATA"
 push_files
-cat > "$TMP/vmfactory.service" <<EOF
-[Unit]
-Description=VM Factory (édition perso)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=vmfactory
-Group=vmfactory
-WorkingDirectory=$DATA
-ExecStart=$OPT/vmf-serveur -donnees $DATA -ecoute :$PORT -projet $OPT/projet -noms $IP,$HOST
-Restart=on-failure
-RestartSec=5
-UMask=0077
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectControlGroups=yes
-RestrictNamespaces=yes
-ReadWritePaths=$DATA
-
-[Install]
-WantedBy=multi-user.target
-EOF
-pct push "$CTID" "$TMP/vmfactory.service" /etc/systemd/system/vmfactory.service --perms 0644
-ct systemctl daemon-reload
+write_unit "$IP,$HOST${NAME:+,$NAME}"
 ct systemctl enable --now vmfactory
 wait_service
-show_access "$IP"
+if [ "$TS" = oui ]; then enable_tailscale; fi
+show_access "$IP" "$NAME"
 echo
 echo "Ensuite : ouvrez l'adresse depuis votre PC, vérifiez l'empreinte, créez votre compte avec le code,"
 echo "puis ajoutez vos serveurs Proxmox (« Ajouter un serveur »). Le conteneur doit pouvoir joindre leur port 8006."
