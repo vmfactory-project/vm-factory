@@ -1,9 +1,11 @@
 # Copiez ce fichier en config/vmfactory.toml puis adaptez-le.
 
 [server]
-# Adresse du dossier d'images, embarquée dans le lanceur par tools/build-launcher.sh. Sur ce PC, le dossier se sert avec :
-#   cd server/www && python3 -m http.server 8080 --bind 127.0.0.1
-# Depuis un autre PC du réseau : --bind 0.0.0.0, et ici l'adresse de ce PC (ex. http://192.0.2.10:8080).
+# Adresse d'un serveur d'images, embarquée dans le lanceur par tools/build-launcher.sh : elle ne sert que si aucune
+# source n'est choisie dans le lanceur et qu'aucun dossier d'images n'est trouvé à côté de lui. Sur le PC qui a les
+# images, le lanceur les lit directement (« Source des images » > « Sur ce PC ») : aucun serveur n'est nécessaire.
+# Pour les partager avec d'autres PC du réseau : cd server/www && python3 -m http.server 8080 --bind 0.0.0.0, puis,
+# sur ces PC, « Source des images » > « Serveur existant » avec l'adresse de ce PC (ex. http://192.0.2.10:8080).
 url = "http://127.0.0.1:8080"
 # Dossier publié par le serveur web (relatif à la racine du projet)
 www_root = "server/www"

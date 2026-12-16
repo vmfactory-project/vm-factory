@@ -24,8 +24,8 @@ import (
 	"vmfactory/launcher/internal/ui"
 )
 
-// Renseigné à la compilation par tools/build-launcher.sh (url de config/vmfactory.toml) ; sinon le dossier d'images
-// servi sur ce PC : cd server/www && python3 -m http.server 8080 --bind 127.0.0.1
+// Renseigné à la compilation par tools/build-launcher.sh (url de config/vmfactory.toml). Dernier recours : il ne sert
+// que sans réglage « Source des images » et sans dossier d'images trouvé à côté du lanceur.
 var defaultServer = "http://127.0.0.1:8080"
 
 // Version du lanceur, renseignée à la compilation par tools/build-launcher.sh (-X main.launcherVersion=AAAAMMJJ.HHMM).
@@ -115,13 +115,47 @@ func main() {
 		}
 	}
 
-	client, err := fetch.New(*server, *caFile, *insecure)
-	if err != nil {
-		die(err)
+	// Source des images (étape 2g), par ordre de priorité :
+	//   1. l'option -server (utilisateurs avancés, scripts) : pour cette exécution seulement ;
+	//   2. le réglage « Source des images » choisi dans l'interface (fichier source.json du PC) ;
+	//   3. un dossier d'images trouvé à côté du lanceur (server/www/launcher/vmfactory-… → server/www) : « Sur ce PC » ;
+	//   4. l'adresse embarquée à la compilation (tools/build-launcher.sh), http://127.0.0.1:8080 par défaut.
+	forced := false
+	flag.Visit(func(f *flag.Flag) { forced = forced || f.Name == "server" || f.Name == "ca" || f.Name == "insecure" })
+	sw := &fetch.Switch{}
+	settings, saved := fetch.LoadSettings(dataDir())
+	srcLabel := ""
+	if forced {
+		client, err := fetch.New(*server, *caFile, *insecure)
+		if err != nil {
+			die(err)
+		}
+		sw.Set(client)
+		srcLabel = "Serveur " + strings.TrimPrefix(strings.TrimPrefix(*server, "https://"), "http://")
+	} else {
+		if !saved {
+			if dir := fetch.FindFolder(); dir != "" {
+				settings = fetch.Settings{Mode: "dossier", Folder: dir}
+			} else {
+				settings = fetch.Settings{Mode: "serveur", URL: *server}
+			}
+		}
+		src, label, err := fetch.Build(settings)
+		if err != nil {
+			fmt.Println("Source des images inutilisable :", err, "— choisissez-la dans l'interface (« Source des images »).")
+		} else {
+			sw.Set(src)
+		}
+		srcLabel = label
 	}
+
 	var cat model.Catalog
-	if err := client.JSON("catalog.json", &cat); err != nil {
-		// Serveur injoignable : dernière copie du catalogue. Les VM restent créables avec les images déjà
+	b, err := sw.Bytes("catalog.json")
+	if err == nil {
+		err = json.Unmarshal(b, &cat)
+	}
+	if err != nil {
+		// Source injoignable : dernière copie du catalogue. Les VM restent créables avec les images déjà
 		// présentes sur le PC (ou copiées depuis un autre PC) : leur SHA256 est vérifié avant usage.
 		found := false
 		for _, p := range deploy.OfflineCatalogPaths(dataDir()) {
@@ -130,14 +164,19 @@ func main() {
 				break
 			}
 		}
-		if !found {
-			die(fmt.Errorf("impossible de lire le catalogue sur %s : %w\n\n"+
-				"Le dossier d'images est-il servi ? Sur ce PC : cd server/www && python3 -m http.server 8080 --bind 127.0.0.1\n"+
-				"Autre adresse : relancez avec l'option -server (ex. -server http://192.0.2.10:8080).\n"+
+		switch {
+		case found:
+			fmt.Printf("Source des images injoignable (%v) : mode hors ligne, avec les images déjà présentes sur ce PC.\n", err)
+		case flag.NArg() == 0 && *apply == "":
+			// Interface : elle s'ouvre quand même, pour que l'utilisateur choisisse sa source d'images
+			fmt.Printf("Aucun catalogue d'images pour l'instant (%v) : choisissez la source dans l'interface.\n", err)
+		default:
+			die(fmt.Errorf("impossible de lire le catalogue (%s) : %v\n\n"+
+				"Choisissez la source des images dans l'interface du lanceur (« Source des images »), ou relancez avec\n"+
+				"l'option -server (ex. -server http://192.0.2.10:8080).\n"+
 				"Sans réseau : copiez le dossier « cache » d'un PC qui a déjà utilisé VM Factory dans\n  %s\n"+
-				"(il contient les images, le catalogue et les scripts), puis relancez", *server, err, dataDir()))
+				"(il contient les images, le catalogue et les scripts), puis relancez", srcLabel, err, dataDir()))
 		}
-		fmt.Printf("Serveur injoignable (%v) : mode hors ligne, avec les images déjà présentes sur ce PC.\n", err)
 	}
 
 	logf := func(f string, a ...any) { fmt.Printf(f+"\n", a...) }
@@ -151,7 +190,7 @@ func main() {
 	}
 	drivers := map[string]hv.Driver{"virtualbox": vbox, "vmware": vmw}
 	env := &deploy.Env{
-		DataDir: dataDir(), Net: client, Catalog: cat, Log: logf, Mon: deploy.NewMonitor(),
+		DataDir: dataDir(), Net: sw, Catalog: cat, Log: logf, Mon: deploy.NewMonitor(),
 		Driver: func(n string) (hv.Driver, error) {
 			if d, ok := drivers[n]; ok {
 				return d, nil
@@ -204,7 +243,9 @@ func main() {
 		}
 		env.Quiet = true // le lanceur reste ouvert : il ouvre lui-même la fenêtre des VM Windows quand elles ont fini
 		srv := ui.New(env, hyp)
-		srv.ServerURL = *server
+		srv.ServerURL = srcLabel
+		srv.Source = sw
+		srv.SourceForced = forced
 		srv.Version = launcherVersion
 		srv.OpenFolder = openFolder
 		// Nettoyage différé de la bibliothèque VMware : vérifié toutes les 10 s (inutile d'actualiser la page)

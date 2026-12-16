@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vmfactory/launcher/internal/fetch"
 
 	"vmfactory/launcher/internal/deploy"
 	"vmfactory/launcher/internal/hostinfo"
@@ -48,8 +49,12 @@ type Server struct {
 	Hypervisors func() map[string]string // nom -> "" si dispo, sinon message d'erreur
 	Token       string
 	Addr        string
-	ServerURL   string // serveur de templates (affiché dans l'en-tête)
-	Version     string // version de ce lanceur (AAAAMMJJ.HHMM, « dev » si compilé à la main)
+	ServerURL   string // source des images (affichée dans l'en-tête) ; protégée par mu
+	// Source : source des images en cours, remplaçable depuis l'interface (« Source des images »).
+	Source *fetch.Switch
+	// SourceForced : source imposée par l'option -server au lancement (pour cette exécution).
+	SourceForced bool
+	Version      string // version de ce lanceur (AAAAMMJJ.HHMM, « dev » si compilé à la main)
 	// OpenFolder ouvre un dossier dans l'explorateur de fichiers (fourni par main ; nil = indisponible).
 	OpenFolder func(dir string) error
 	// Quit arrête le lanceur (bouton « Quitter » ; fourni par main ; nil = indisponible).
@@ -86,6 +91,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/other", s.api(s.otherVM))
 	mux.HandleFunc("/api/cache/delete", s.api(s.deleteImage))
 	mux.HandleFunc("/api/prefs", s.api(s.prefs))
+	mux.HandleFunc("/api/source", s.api(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			s.sourceSet(w, r)
+		} else {
+			s.sourceGet(w, r)
+		}
+	}))
+	mux.HandleFunc("/api/source/tester", s.api(s.sourceTest))
+	mux.HandleFunc("/api/source/proxmox", s.api(s.sourceProxmox))
 	mux.HandleFunc("/api/router/relay", s.api(s.routerRelay))
 	mux.HandleFunc("/api/router/dhcp", s.api(s.routerDHCP))
 	mux.HandleFunc("/api/quit", s.api(s.quit))
@@ -193,7 +207,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"catalog": s.Env.CurrentCatalog(), "hypervisors": hyps, "labs": labs,
-		"envs": envs, "old_labs": old, "server": s.ServerURL, "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
+		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
 		"cache": s.Env.Cache(), "offline": s.Env.Offline(), "vmware": vmwStatus,
 		// bandeau « nouvelle version du lanceur » quand le serveur en publie une plus récente
 		"launcher": map[string]string{"version": s.Version, "latest": s.Env.CurrentCatalog().Launcher.Version}})
@@ -642,3 +656,6 @@ func (s *Server) labAction(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]string{"ok": "1"})
 }
+
+// proxmoxURL : adresse de VM Factory sur Proxmox (onglet « Proxmox »), vide si elle n'est pas réglée.
+func proxmoxURL(dataDir string) string { st, _ := fetch.LoadSettings(dataDir); return st.Proxmox }

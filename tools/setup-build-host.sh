@@ -1,7 +1,8 @@
 #!/bin/bash
 # Prépare une VM Debian 12/13 (ou Ubuntu) pour fabriquer les templates ET servir les fichiers.
 # À lancer en root :  sudo ./tools/setup-build-host.sh
-# (Les images publiées se servent avec : cd server/www && python3 -m http.server 8080 --bind 127.0.0.1)
+# (Sur ce PC, le lanceur lit directement server/www : « Source des images » > « Sur ce PC ». Pour d'autres PC du
+# réseau : cd server/www && python3 -m http.server 8080 --bind 0.0.0.0, puis « Serveur existant » sur ces PC.)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Lancez ce script avec sudo."; exit 1; }
 
