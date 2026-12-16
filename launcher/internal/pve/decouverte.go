@@ -190,6 +190,9 @@ func WriteConfig(path string, c Config) error {
 	}
 	b.WriteString("vmid_min = " + strconv.Itoa(c.VMIDMin) + "\n")
 	b.WriteString("vmid_max = " + strconv.Itoa(c.VMIDMax) + "\n")
+	if c.ReadOnly {
+		b.WriteString("lecture_seule = true\n")
+	}
 	if len(c.Bridges) > 0 {
 		keys := make([]string, 0, len(c.Bridges))
 		for k := range c.Bridges {

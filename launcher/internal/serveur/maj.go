@@ -94,7 +94,7 @@ func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, _ string) {
 	busy := s.Jobs.Busy(p.ID)
 	vms := []majVM{}
 	for _, g := range guests {
-		if g.Pool != cfg.Pool || g.Template == 1 || g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax {
+		if g.Pool != cfg.Pool || g.Template == 1 || g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax || !p.Client.OnNode(g) {
 			continue
 		}
 		v := majVM{VMID: g.VMID, Name: g.Name, Status: g.Status, Busy: busy[g.VMID]}
@@ -139,6 +139,9 @@ func (s *Server) updatesAction(w http.ResponseWriter, r *http.Request, account s
 	p, ok := s.find(f.Server)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	if s.refuseReadOnly(w, p) {
 		return
 	}
 	mc, err := s.majClient(p)

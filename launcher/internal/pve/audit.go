@@ -146,8 +146,8 @@ func (c *Client) Audit(now time.Time) Report {
 		switch {
 		case updErr != nil:
 			u = unknown(u.ID, u.Title, u.Where, updErr)
-			u.Details = append(u.Details, "Les versions de Proxmox antérieures à 2025 exigent le droit Sys.Modify pour cette lecture ; "+
-				"VM Factory ne le demande pas. Consultez la page des mises à jour dans Proxmox.")
+			u.Details = append(u.Details, "Selon la version de Proxmox, lire la liste des mises à jour peut exiger le droit "+
+				"Sys.Modify, que VM Factory ne demande pas au niveau « Audit ». Consultez la page des mises à jour dans Proxmox.")
 		case len(upd) == 0:
 			u.Level, u.Summary = LevelOK, "Aucune mise à jour en attente"
 			u.Details = []string{"Liste rafraîchie par Proxmox (tâche quotidienne). Pour forcer : nœud > Mises à jour > « Rafraîchir »."}

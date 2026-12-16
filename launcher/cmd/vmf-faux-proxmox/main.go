@@ -37,9 +37,13 @@ func main() {
 	data := flag.String("donnees", "donnees-serveur", "dossier des données du serveur VM Factory")
 	listen := flag.String("ecoute", "127.0.0.1:18006", "adresse et port du faux Proxmox")
 	declare := flag.Bool("declarer", true, "déclarer ce faux Proxmox dans le dossier des données (false : à ajouter depuis la page)")
+	cluster := flag.String("cluster", "", "simuler un cluster de ce nom, avec un deuxième nœud « pve2 » (vide : Proxmox seul)")
 	flag.Parse()
 
 	fake := fauxpve.New(fakeToken, fakeSecret)
+	if *cluster != "" {
+		fake.Cluster, fake.ExtraNodes = *cluster, []string{"pve2"}
+	}
 	srv := httptest.NewUnstartedServer(fake)
 	l, err := net.Listen("tcp", *listen)
 	if err != nil {

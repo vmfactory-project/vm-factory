@@ -18,13 +18,21 @@
 #   ./preparer-vmfactory.sh --niveau=root --appliquer               changer de niveau plus tard
 #   options : --stockage-vm=nom --stockage-iso=nom --pool=nom --nouveau-jeton (recrée le jeton : nouveau secret)
 #
-# Tout retirer ensuite (sur le nœud) : pveum user delete vmfactory@pve ; pveum role delete VMFactory ;
+# Compte : vmfactory@pve sur un Proxmox seul. Dans un CLUSTER, les comptes et leurs droits sont communs à tous les
+# nœuds : chaque nœud reçoit donc SON compte, vmfactory-<nœud>@pve (nœud où le script est lancé), avec ses propres
+# droits et son jeton. Lancez le script sur chaque nœud à déclarer dans la page, avec le niveau voulu pour ce nœud.
+#
+# Tout retirer ensuite (sur le nœud) : pveum user delete <compte> ; pveum role delete VMFactory ;
 # pveum role delete VMFactoryISO ; pveum pool delete vmfactory (une fois le pool vide).
 # Réalisé par Julien CHATILLON et François FERMENT.
 set -euo pipefail
 
 POOL=vmfactory
 USER_ID=vmfactory@pve
+NODE=$(hostname -s 2>/dev/null || hostname)
+if [ -f /etc/pve/corosync.conf ]; then   # cluster : un compte par nœud (même règle que AccountFor dans droits.go)
+  USER_ID="vmfactory-$(printf '%s' "$NODE" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9_.-]/-/g')@pve"
+fi
 TOKEN=serveur
 LEVEL=vmfactory
 VM_STORE=""   # vide : détecté (local-lvm, sinon le seul stockage lvmthin ou zfspool)
@@ -39,7 +47,7 @@ for a in "$@"; do
     --stockage-vm=*) VM_STORE=${a#*=} ;;
     --stockage-iso=*) ISO_STORE=${a#*=} ;;
     --pool=*) POOL=${a#*=} ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
     *) echo "Option inconnue : $a (aide : $0 --help)"; exit 2 ;;
   esac
 done
@@ -108,6 +116,7 @@ if exists /access/roles/VMFactory; then run pveum role modify VMFactory --privs 
 exists /access/roles/VMFactoryISO && echo "  (VMFactoryISO existe déjà)" || run pveum role add VMFactoryISO --privs "Datastore.Allocate"
 
 echo "-- Compte $USER_ID"
+[ "$USER_ID" = vmfactory@pve ] || echo "  (cluster : compte propre au nœud $NODE ; les droits des autres nœuds ne sont pas touchés)"
 exists "/access/users/$USER_ID" && echo "  (existe déjà)" || run pveum user add "$USER_ID" --comment "VM Factory"
 
 echo "-- Droits du niveau « $LEVEL » (ceux d'un autre niveau sont retirés)"

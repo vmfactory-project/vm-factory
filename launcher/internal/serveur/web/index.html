@@ -61,6 +61,7 @@
   .srvlist .foot button { color:#F2A65A; }
   .srvlist .foot button.danger { color:var(--bad); } .srvlist .foot button.danger.armed { background:var(--red); color:#fff; }
   dialog { width:min(680px, calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:auto; background:var(--card); color:var(--ink); border:1px solid var(--line2); border-radius:12px; padding:22px; }
+  .ro { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; border:1px solid #F2A65A; color:#F2A65A; font-size:12px; font-weight:500; white-space:nowrap; }
   .badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; margin-left:8px; border-radius:50%; background:var(--red); color:#fff; font-weight:700; font-size:13px; }
   .linkbtn { background:none; border:0; padding:0; color:#F2A65A; text-decoration:underline; cursor:pointer; font:inherit; }
   .btn.sm { height:34px; padding:0 12px; font-size:13px; }
@@ -236,7 +237,7 @@
   <header class="top"><div class="in">
     <div class="brand"><svg width="26" height="26" aria-hidden="true"><use href="#i-screen"/></svg><div><b><span>VM</span> Factory</b><small>Édition perso · pour Proxmox VE</small></div></div>
     <div class="srvsel">
-      <button class="srvbtn" id="srvBtn" type="button" aria-haspopup="listbox" aria-expanded="false"><span class="dot" id="srvDot"></span><b id="srvName">—</b><span class="mute small" id="srvVer"></span>
+      <button class="srvbtn" id="srvBtn" type="button" aria-haspopup="listbox" aria-expanded="false"><span class="dot" id="srvDot"></span><b id="srvName">—</b><span class="ro" id="srvRO" hidden title="VM Factory n'écrit rien sur ce serveur : ni création, ni démarrage, ni suppression, ni mise à jour, ni sauvegarde">lecture seule</span><span class="mute small" id="srvVer"></span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div class="srvlist" id="srvList" role="listbox" aria-label="Serveurs Proxmox" hidden></div>
     </div>
@@ -365,7 +366,7 @@
           <div class="row" style="align-items:flex-end; justify-content:flex-end"><button class="btn main" type="button" id="aLogin">Se connecter</button></div>
         </div>
         <div id="aManual" class="full form" hidden>
-          <p class="small mute full" style="margin:0">Méthode manuelle : lancez le script dans le Shell du nœud Proxmox (le <b>Tutoriel</b> explique comment le copier), avec le niveau choisi :</p>
+          <p class="small mute full" style="margin:0">Méthode manuelle : lancez le script dans le Shell du nœud Proxmox (le <b>Tutoriel</b> explique comment le copier), avec le niveau choisi. Dans un cluster, lancez-le sur le nœud à ajouter : il crée le compte propre à ce nœud (vmfactory-&lt;nœud&gt;@pve).</p>
           <div class="cmd full"><code>bash /root/preparer-vmfactory.sh --niveau=<span class="m-lvl">vmfactory</span> --appliquer</code><button type="button" class="act">Copier</button></div>
           <label>Identifiant du jeton<input id="aTok" placeholder="vmfactory@pve!serveur"></label>
           <label>Secret du jeton<input id="aSec" type="password" autocomplete="off"></label>
@@ -376,6 +377,7 @@
       </div>
 
       <div id="aStep3" class="full form" hidden style="border-top:1px solid var(--line2); padding-top:14px">
+        <p id="aClu" class="small full" hidden style="margin:0"></p>
         <label>Nœud<select id="aNode"></select></label>
         <label>Pool de VM Factory<select id="aPool"></select></label>
         <label>Stockage des VM<select id="aVM"></select></label>
@@ -403,6 +405,7 @@
       <div class="full"><h2 id="rgTitle">Droits de VM Factory sur <span id="rgSrv"></span></h2>
         <p class="small mute" style="margin:2px 0 8px">Niveau actuel : <b id="rgNow"></b>. Cochez le niveau le plus haut que vous accordez : les niveaux inférieurs sont compris.
           Le jeton reste le même : seuls ses droits changent.</p>
+        <p class="small mute" style="margin:0 0 8px">Compte Proxmox de ce serveur : <span class="mono" id="rgUser"></span><span id="rgClu"></span></p>
         <div class="levels" id="rgLevels"></div></div>
       <div id="rgAuto" class="full form">
         <p class="small mute full" style="margin:0">Un jeton ne peut pas changer ses propres droits : VM Factory se connecte une fois avec un compte administrateur de Proxmox.
@@ -603,7 +606,8 @@ function renderServerList() {
   for (const s of servers) {
     const b = el("button", { type: "button", role: "option", "data-id": s.id },
       el("span", { class: "dot" + (s.joignable ? " on" : "") }),
-      el("span", { style: "flex:1" }, el("b", { style: "display:block" }, s.nom), el("span", { class: "small mute", style: "display:block" }, s.joignable ? "Proxmox VE " + s.version : "injoignable")));
+      el("span", { style: "flex:1" }, el("b", { style: "display:block" }, s.nom, s.lecture_seule ? el("span", { class: "ro" }, "lecture seule") : ""),
+        el("span", { class: "small mute", style: "display:block" }, s.joignable ? "Proxmox VE " + s.version : "injoignable")));
     b.addEventListener("click", () => { pick(s.id); list.hidden = true; });
     list.append(b);
   }
@@ -611,6 +615,19 @@ function renderServerList() {
   add.addEventListener("click", () => { list.hidden = true; openAdd(); });
   const foot = el("div", { class: "foot" }, add);
   if (current) {
+    const ro = !!current.lecture_seule;
+    const roBtn = el("button", { type: "button", title: ro
+      ? "Permet de nouveau à VM Factory de créer et de gérer des VM sur ce serveur, dans la limite de ses droits"
+      : "VM Factory n'écrira plus rien sur ce serveur : tableau de bord et audit seulement. Utile pour un serveur de production." },
+      ro ? "Retirer la lecture seule de « " + current.nom + " »" : "Passer « " + current.nom + " » en lecture seule");
+    roBtn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      try {
+        const r = await api("/api/serveurs/lecture-seule", { srv: current.id, actif: !ro });
+        current.lecture_seule = !ro; list.hidden = true; applyRights(r); renderServerList(); refresh();
+      } catch (e) { showErrors([e.message], ""); }
+    });
+    foot.append(roBtn);
     const armedNow = Date.now() < removeArmed;
     const rm = el("button", { type: "button", class: "danger" + (armedNow ? " armed" : ""), title: "Retire le serveur de cette page ; rien n'est modifié sur le Proxmox" },
       armedNow ? "Confirmer le retrait de « " + current.nom + " » ?" : "Retirer « " + current.nom + " » de la page");
@@ -666,7 +683,7 @@ function showErrors(errs, url) {
   const down = errs.every((e) => e.includes("injoignable"));
   box.append(down
     ? "Proxmox injoignable (" + url + ") : vérifiez qu'il est allumé et que ce PC le joint (réseau local ou Tailscale)."
-    : errs.length + " lecture(s) en échec, souvent à cause d'un droit manquant au compte vmfactory@pve.");
+    : errs.length + " lecture(s) en échec, souvent à cause d'un droit manquant au compte de VM Factory.");
   box.append(el("details", {}, el("summary", {}, "Détails"), el("pre", {}, errs.join("\n"))));
 }
 
@@ -1038,7 +1055,7 @@ function auditCard(ch, a) {
       if (!(ch.stockages || []).length) { go.disabled = true; go.title = "Aucun stockage n'accepte les sauvegardes"; }
       const inPool = last && last.vms.some((x) => x.vmid === v.vmid);
       if (!(R.sauvegarde_toutes || (R.sauvegarde_pool && inPool))) {
-        queueMicrotask(() => lockButton(go, inPool ? NEED_VMS : "Sauvegarder une VM qui ne vient pas de VM Factory demande le niveau « Gestion de toutes les VM du Proxmox » (bouton « Droits » en haut à droite)."));
+        queueMicrotask(() => lockButton(go, inPool || R.lecture_seule ? NEED_VMS : "Sauvegarder une VM qui ne vient pas de VM Factory demande le niveau « Gestion de toutes les VM du Proxmox » (bouton « Droits » en haut à droite)."));
       }
       go.addEventListener("click", async () => {
         go.disabled = true;
@@ -1321,13 +1338,18 @@ function levelPicker(box, level, onChange) {
 const setLvlCmd = (root, id) => { for (const e of root.querySelectorAll(".m-lvl")) e.textContent = id; };
 
 // Fonctions grisées faute de droits : visibles, non cliquables, avec la raison au survol.
-const NEED_VMS = "Pour utiliser cette fonction, accordez au jeton le niveau « Création et gestion des VM de VM Factory » (bouton « Droits » en haut à droite).";
+const NEED_RO = "Ce serveur est en lecture seule : VM Factory n'y crée ni ne modifie aucune VM. Pour changer : menu des serveurs (en haut à gauche).";
+let NEED_VMS = "";
+const NEED_LEVEL = "Pour utiliser cette fonction, accordez au jeton le niveau « Création et gestion des VM de VM Factory » (bouton « Droits » en haut à droite).";
 const NEED_AUDIT = "Ce jeton ne peut pas lire tout le serveur (installation d'une version précédente) : ouvrez « Droits » en haut à droite et appliquez le niveau voulu.";
 let R = {};
 function lock(node, locked, msg) { node.classList.toggle("locked", locked); node.title = locked ? msg : ""; }
 function lockButton(b, msg) { b.disabled = true; b.dataset.lock = "1"; if (b.parentElement) b.parentElement.title = msg; }
 function applyRights(r) {
   R = r || {};
+  NEED_VMS = R.lecture_seule ? NEED_RO : NEED_LEVEL;
+  if (current) current.lecture_seule = !!R.lecture_seule;
+  $("srvRO").hidden = !R.lecture_seule;
   $("rightsBtn").hidden = false;
   $("rightsBtn").textContent = "Droits : " + (R["invérifiable"] ? "non vérifiés" : (levelShort[R.niveau] || "personnalisés"));
   $("rightsBtn").title = R["invérifiable"] ? "Proxmox n'a pas répondu : droits non vérifiés pour l'instant (rien n'est grisé)." : "Ce que VM Factory a le droit de faire sur ce serveur";
@@ -1345,6 +1367,9 @@ function applyRights(r) {
 let rgPicker = null, rgManual = false;
 $("rightsBtn").addEventListener("click", () => {
   if (!current) return;
+  const acct = last && last.serveur ? last.serveur.compte || "" : "";
+  $("rgUser").textContent = acct;
+  $("rgClu").textContent = acct.startsWith("vmfactory-") ? " (propre à ce nœud du cluster : les autres nœuds gardent leurs droits)." : "";
   $("rgSrv").textContent = current.nom; $("rgNow").textContent = R.niveau ? levelName(R.niveau) : "personnalisé (ancienne installation)";
   rgPicker = levelPicker($("rgLevels"), R.niveau || "vmfactory", (id) => setLvlCmd($("rightsDlg"), id));
   setLvlCmd($("rightsDlg"), rgPicker.get());
@@ -1374,10 +1399,10 @@ $("rgApply").addEventListener("click", async () => {
 // --- Ajouter un serveur ---
 // 1. empreinte ; 2. droits + compte administrateur (méthode automatique) ou jeton créé par le script (manuelle) ;
 // 3. réglages lus sur le serveur. Le mot de passe administrateur n'est pas gardé par la page après la connexion.
-let probe = null, disc = null, adminSession = "", addManual = false, aPicker = null;
+let probe = null, disc = null, adminSession = "", addManual = false, aPicker = null, aCluster = "";
 const fill = (sel, values, keep) => { sel.replaceChildren(); for (const v of values) sel.append(el("option", { value: v }, v)); if (!values.length) sel.append(el("option", { value: "" }, "(aucun visible)")); if (keep && values.includes(keep)) sel.value = keep; };
 function showErr(id, msg) { $(id).hidden = !msg; $(id).textContent = msg || ""; }
-function resetAfterProbe() { disc = null; adminSession = ""; $("aStep3").hidden = true; updateAdd(); }
+function resetAfterProbe() { disc = null; adminSession = ""; aCluster = ""; $("aStep3").hidden = true; updateAdd(); }
 function openAdd() {
   probe = null; addManual = false;
   for (const id of ["aName", "aUrl", "aTok", "aSec", "aAdmPw", "aAdmCode"]) $(id).value = "";
@@ -1392,7 +1417,17 @@ function addShowMode() {
   $("aMode").textContent = addManual ? "Méthode automatique (avec le compte administrateur)" : "Faire manuellement (sans donner le mot de passe root)";
 }
 $("aMode").addEventListener("click", () => { addManual = !addManual; addShowMode(); resetAfterProbe(); showErr("aErr2"); });
+// Cluster : chaque nœud reçoit son propre compte (mêmes règles que pve.AccountFor), donc ses propres droits.
+function showCluster() {
+  const node = $("aNode").value || "";
+  $("aClu").hidden = !aCluster || addManual;
+  if (!aCluster) return;
+  const acct = "vmfactory-" + node.toLowerCase().replace(/[^a-z0-9_.-]/g, "-") + "@pve";
+  $("aClu").textContent = "Ce Proxmox fait partie du cluster « " + aCluster + " ». VM Factory crée pour le nœud choisi son propre compte, " +
+    acct + ", avec les droits cochés plus haut. Les autres nœuds du cluster ne sont pas touchés : chacun s'administre à part.";
+}
 function fillNode() {
+  showCluster();
   const n = disc && disc.noeuds.find((x) => x.nom === $("aNode").value);
   fill($("aVM"), n ? n.stockages_vm : [], "local-lvm");
   fill($("aISO"), n ? n.stockages_iso : [], "local");
@@ -1444,7 +1479,7 @@ $("aLogin").addEventListener("click", async () => {
   $("aLogin").disabled = true; $("aLogin").textContent = "Connexion…";
   try {
     const r = await api("/api/serveurs/connexion", { url: $("aUrl").value, empreinte: probe.empreinte, utilisateur: $("aAdm").value, motdepasse: $("aAdmPw").value, code: $("aAdmCode").value });
-    $("aAdmPw").value = ""; adminSession = r.session; showDiscovery(r.decouverte);
+    $("aAdmPw").value = ""; adminSession = r.session; aCluster = r.cluster || ""; showDiscovery(r.decouverte);
   } catch (e) { showErr("aErr2", e.message); if (e.status === 428) $("aAdmCode").focus(); }
   finally { $("aLogin").disabled = false; $("aLogin").textContent = "Se connecter"; }
 });

@@ -44,6 +44,9 @@ type Config struct {
 	VMIDMax        int
 	// Bridges : réseau interne du plan (lan_server…) -> pont Proxmox (vmbr101…). Section [reseaux] du fichier.
 	Bridges map[string]string
+	// ReadOnly : serveur en lecture seule, réglé dans la page (clé lecture_seule). VM Factory y affiche le tableau
+	// de bord et l'audit, mais n'y écrit rien : le client refuse toute requête autre qu'une lecture (client.go).
+	ReadOnly bool
 }
 
 // LoadConfig lit un fichier proxmox.toml.
@@ -124,6 +127,13 @@ func (c *Config) set(key, val string, isText bool) error {
 		"token_id": &c.TokenID, "token_secret": &c.TokenSecret, "fingerprint": &c.Fingerprint, "wan_bridge": &c.WANBridge,
 	}
 	num := map[string]*int{"vmid_min": &c.VMIDMin, "vmid_max": &c.VMIDMax}
+	if key == "lecture_seule" {
+		if isText || (val != "true" && val != "false") {
+			return fmt.Errorf("%s : true ou false attendu (sans guillemets)", key)
+		}
+		c.ReadOnly = val == "true"
+		return nil
+	}
 	if p, ok := text[key]; ok {
 		if !isText {
 			return fmt.Errorf("%s : texte entre guillemets attendu", key)

@@ -193,6 +193,9 @@ func (s *Server) backupNow(w http.ResponseWriter, r *http.Request, account strin
 		writeErr(w, http.StatusNotFound, "serveur inconnu")
 		return
 	}
+	if s.refuseReadOnly(w, p) {
+		return
+	}
 	cfg, ok := s.auditCfg(p)
 	if !ok {
 		writeErr(w, http.StatusBadRequest, errNoAuditToken.Error())

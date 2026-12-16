@@ -64,6 +64,9 @@ func (s *Server) sendModelTools(w http.ResponseWriter, r *http.Request, _ string
 		writeErr(w, http.StatusNotFound, "serveur inconnu")
 		return
 	}
+	if s.refuseReadOnly(w, p) {
+		return
+	}
 	iso, err := s.ModelToolsCD()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

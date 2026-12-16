@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -102,7 +103,17 @@ func (c *Client) call(method, path string, params url.Values) (json.RawMessage, 
 	return c.send(req)
 }
 
+// ErrReadOnly : écriture refusée, le serveur est en lecture seule dans VM Factory.
+var ErrReadOnly = errors.New("serveur en lecture seule dans VM Factory : aucune VM n'y est créée ni modifiée " +
+	"(pour changer : menu des serveurs, « Lecture seule »)")
+
 func (c *Client) send(req *http.Request) (json.RawMessage, error) {
+	// Garde-fou de la lecture seule, au plus bas niveau : quel que soit le chemin suivi dans le code, le jeton
+	// d'un serveur en lecture seule n'envoie que des lectures. La session administrateur (ticket) n'est pas
+	// concernée : elle sert à régler les droits, à la demande de l'utilisateur.
+	if c.cfg.ReadOnly && c.ticket == "" && req.Method != http.MethodGet {
+		return nil, ErrReadOnly
+	}
 	switch {
 	case c.ticket != "": // session administrateur (droits.go) : cookie + jeton anti-CSRF pour les écritures
 		req.AddCookie(&http.Cookie{Name: "PVEAuthCookie", Value: c.ticket})

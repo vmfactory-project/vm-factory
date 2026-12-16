@@ -33,6 +33,7 @@ type rightsEntry struct {
 type adminSession struct {
 	c       *pve.Client
 	url, fp string
+	cluster string // nom du cluster, "" pour un Proxmox seul
 	until   time.Time
 }
 
@@ -51,8 +52,19 @@ func (s *Server) access() *accessState {
 	return s.acc
 }
 
-// rights : droits du serveur (gardés une minute). Les anciens jetons à part (audit, mise à jour) comptent aussi.
+// rights : droits du serveur (gardés une minute), puis la lecture seule réglée dans la page : sur un serveur en
+// lecture seule, tout ce qui écrit est grisé dans la page (et refusé, voir refuseReadOnly).
 func (s *Server) rights(p Proxmox, fresh bool) pve.Rights {
+	r := s.tokenRights(p, fresh)
+	if p.Client.Config().ReadOnly {
+		r.ReadOnly = true
+		r.VMs, r.Update, r.BackupPool, r.BackupAll = false, false, false, false
+	}
+	return r
+}
+
+// tokenRights : droits du jeton (gardés une minute). Les anciens jetons à part (audit, mise à jour) comptent aussi.
+func (s *Server) tokenRights(p Proxmox, fresh bool) pve.Rights {
 	a := s.access()
 	a.mu.Lock()
 	e, ok := a.rights[p.ID]
@@ -178,9 +190,10 @@ func (s *Server) adminConnect(w http.ResponseWriter, r *http.Request, _ string) 
 			delete(a.sessions, k)
 		}
 	}
-	a.sessions[id] = adminSession{c: c, url: f.URL, fp: f.FP, until: time.Now().Add(5 * time.Minute)}
+	cl := c.ClusterName()
+	a.sessions[id] = adminSession{c: c, url: f.URL, fp: f.FP, cluster: cl, until: time.Now().Add(5 * time.Minute)}
 	a.mu.Unlock()
-	writeJSON(w, map[string]interface{}{"session": id, "decouverte": d})
+	writeJSON(w, map[string]interface{}{"session": id, "decouverte": d, "cluster": cl})
 }
 
 func (s *Server) takeSession(id string) (adminSession, bool) {
@@ -210,7 +223,8 @@ func (s *Server) adminPrepare(w http.ResponseWriter, r *http.Request, _ string) 
 	}
 	f.URL, f.Fingerprint = sess.url, sess.fp
 	cfg := f.config()
-	cfg.TokenID, cfg.TokenSecret = pve.ServiceUser+"!"+pve.ServiceToken, "à-venir"
+	user := pve.AccountFor(cfg.Node, sess.cluster != "")
+	cfg.TokenID, cfg.TokenSecret = user+"!"+pve.ServiceToken, "à-venir"
 	if cfg.Name == "" {
 		writeErr(w, http.StatusBadRequest, "donnez un nom à ce serveur (ex. Atelier)")
 		return
@@ -223,11 +237,17 @@ func (s *Server) adminPrepare(w http.ResponseWriter, r *http.Request, _ string) 
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	// Le même jeton sert déjà à un serveur de la page (même nœud sous une autre adresse) : on le garde.
+	same, reuse := s.sibling(cfg.URL, cfg.Fingerprint, cfg.TokenID)
 	id, secret, err := sess.c.Prepare(pve.PrepareOptions{Level: f.Level, Pool: cfg.Pool, VMStorage: cfg.VMStorage,
-		ISOStorage: cfg.ISOStorage, NewToken: true})
+		ISOStorage: cfg.ISOStorage, NewToken: !reuse, User: user})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "préparation du Proxmox : "+err.Error())
 		return
+	}
+	if reuse {
+		secret = same.Client.Config().TokenSecret
+		s.forgetRights(same.ID)
 	}
 	cfg.TokenID, cfg.TokenSecret = id, secret
 	sid, err := s.saveServer(cfg)
@@ -251,8 +271,9 @@ func (s *Server) rightsChange(w http.ResponseWriter, r *http.Request, _ string) 
 		return
 	}
 	cfg := p.Client.Config()
-	if !strings.HasPrefix(cfg.TokenID, pve.ServiceUser+"!") {
-		writeErr(w, http.StatusBadRequest, "le jeton de ce serveur n'appartient pas au compte "+pve.ServiceUser+
+	user, _, _ := strings.Cut(cfg.TokenID, "!")
+	if !pve.IsServiceUser(user) {
+		writeErr(w, http.StatusBadRequest, "le jeton de ce serveur n'appartient pas à un compte de VM Factory"+
 			" : retirez le serveur de la page, puis rajoutez-le (méthode automatique)")
 		return
 	}
@@ -265,8 +286,16 @@ func (s *Server) rightsChange(w http.ResponseWriter, r *http.Request, _ string) 
 		writeErr(w, code, err.Error())
 		return
 	}
+	// Ancienne installation dans un cluster : un seul compte pour tous les nœuds. Changer ses droits changerait
+	// ceux de tous les nœuds : on refuse, et on explique comment donner à ce nœud son propre compte.
+	if cl := c.ClusterName(); cl != "" && user == pve.ServiceUser {
+		writeErr(w, http.StatusConflict, "ce serveur utilise le compte "+pve.ServiceUser+", commun à tous les nœuds du cluster « "+cl+
+			" » : changer ses droits changerait ceux de tous les nœuds. Retirez ce serveur de la page puis rajoutez-le "+
+			"(méthode automatique) : il recevra son propre compte, "+pve.AccountFor(cfg.Node, true)+", avec ses propres droits.")
+		return
+	}
 	if _, _, err := c.Prepare(pve.PrepareOptions{Level: f.Level, Pool: cfg.Pool, VMStorage: cfg.VMStorage,
-		ISOStorage: cfg.ISOStorage}); err != nil {
+		ISOStorage: cfg.ISOStorage, User: user}); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}

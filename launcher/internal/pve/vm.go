@@ -61,6 +61,12 @@ func (c *Client) Guests() ([]Guest, error) {
 	return gs, nil
 }
 
+// OnNode : la VM est-elle sur le nœud de ce serveur ? Dans un cluster, la liste (/cluster/resources) et le pool
+// couvrent tous les nœuds ; VM Factory n'affiche et ne touche que les VM du nœud choisi pour ce serveur.
+func (c *Client) OnNode(g Guest) bool {
+	return c.cfg.Node == "" || g.Node == "" || g.Node == c.cfg.Node
+}
+
 // Guest renvoie une VM ou un modèle par son numéro.
 func (c *Client) Guest(vmid int) (Guest, error) {
 	gs, err := c.Guests()
@@ -80,6 +86,10 @@ func (c *Client) Template(vmid int) (Guest, error) {
 	g, err := c.Guest(vmid)
 	if err != nil {
 		return g, err
+	}
+	if !c.OnNode(g) {
+		return g, fmt.Errorf("le modèle %d (%s) est sur le nœud %s, pas sur %s : dans un cluster, chaque serveur "+
+			"de la page n'utilise que les modèles de son nœud", vmid, g.Name, g.Node, c.cfg.Node)
 	}
 	if g.Template != 1 {
 		return g, fmt.Errorf("%d (%s) n'est pas un modèle : sur le Proxmox, « qm template %d » après avoir préparé l'image", vmid, g.Name, vmid)
@@ -103,6 +113,9 @@ func (c *Client) owned(vmid int) (Guest, error) {
 	}
 	if g.Pool != c.cfg.Pool || g.Template == 1 {
 		return g, fmt.Errorf("refusé : la VM %d (%s) n'est pas une VM du pool %q", vmid, g.Name, c.cfg.Pool)
+	}
+	if !c.OnNode(g) {
+		return g, fmt.Errorf("refusé : la VM %d (%s) est sur le nœud %s, pas sur %s", vmid, g.Name, g.Node, c.cfg.Node)
 	}
 	return g, nil
 }

@@ -74,6 +74,56 @@ func ACLPlan(level, pool, vmStore, isoStore string) []ACL {
 	return p
 }
 
+// AccountFor : compte de VM Factory pour un nœud. Un Proxmox seul : vmfactory@pve. Dans un cluster, les comptes
+// et leurs droits sont communs à tous les nœuds : chaque nœud reçoit donc SON compte (vmfactory-<nœud>@pve), avec
+// son jeton et ses propres droits. Chaque nœud s'administre ainsi à part (ex. audit seul sur un nœud de production).
+func AccountFor(node string, clustered bool) string {
+	if !clustered || node == "" {
+		return ServiceUser
+	}
+	n := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			return r
+		case r >= 'A' && r <= 'Z':
+			return r + 'a' - 'A'
+		}
+		return '-'
+	}, node)
+	return "vmfactory-" + n + "@pve"
+}
+
+// IsServiceUser : compte créé par VM Factory (vmfactory@pve ou vmfactory-<nœud>@pve) ?
+func IsServiceUser(user string) bool {
+	return user == ServiceUser || (strings.HasPrefix(user, "vmfactory-") && strings.HasSuffix(user, "@pve") && len(user) > len("vmfactory-@pve"))
+}
+
+// ClusterName : nom du cluster Proxmox, "" pour un nœud seul (ou si la lecture est refusée).
+func (c *Client) ClusterName() string {
+	data, err := c.call(http.MethodGet, "/cluster/status", nil)
+	if err != nil {
+		return ""
+	}
+	var st []struct {
+		Type string `json:"type"`
+		Name string `json:"name"`
+	}
+	_ = json.Unmarshal(data, &st)
+	for _, e := range st {
+		if e.Type == "cluster" {
+			return e.Name
+		}
+	}
+	return ""
+}
+
+// TokenWorks : ce jeton est-il accepté par ce serveur (adresse et empreinte données) ? Dans un cluster, le jeton
+// d'un nœud est accepté par tous les autres : c'est ainsi que VM Factory reconnaît deux nœuds d'un même cluster.
+func TokenWorks(rawURL, fingerprint, tokenID, secret string) bool {
+	_, err := New(Config{URL: strings.TrimRight(rawURL, "/"), Fingerprint: fingerprint, TokenID: tokenID, TokenSecret: secret}).Version()
+	return err == nil
+}
+
 // Rights : ce que le jeton peut faire, lu auprès de Proxmox.
 type Rights struct {
 	Level        string `json:"niveau"`            // plus haut niveau complet ("" : droits personnalisés ou anciens)
@@ -85,6 +135,7 @@ type Rights struct {
 	AllVMs       bool   `json:"toutes"`            // droits sur toutes les VM
 	Root         bool   `json:"root"`              // droits complets
 	Unverifiable bool   `json:"invérifiable,omitempty"`
+	ReadOnly     bool   `json:"lecture_seule,omitempty"` // lecture seule réglée dans la page : rien n'est créé ni modifié
 }
 
 // Permissions : droits effectifs du jeton, par chemin (GET /access/permissions).
@@ -204,7 +255,8 @@ func AdminLogin(rawURL, fingerprint, user, password, otp string) (*Client, error
 // PrepareOptions : ce qu'il faut créer sur le Proxmox.
 type PrepareOptions struct {
 	Level, Pool, VMStorage, ISOStorage string
-	NewToken                           bool // (re)créer le jeton et renvoyer son secret (ajout d'un serveur)
+	NewToken                           bool   // (re)créer le jeton et renvoyer son secret (ajout d'un serveur)
+	User                               string // compte de VM Factory (AccountFor) ; vide : ServiceUser
 }
 
 // Prepare crée (ou complète) le pool, les rôles et le compte de VM Factory, remplace ses droits par ceux du niveau
@@ -215,6 +267,13 @@ func (c *Client) Prepare(o PrepareOptions) (tokenID, secret string, err error) {
 	}
 	if LevelIndex(o.Level) < 0 {
 		return "", "", fmt.Errorf("niveau de droits inconnu : %q", o.Level)
+	}
+	user := o.User
+	if user == "" {
+		user = ServiceUser
+	}
+	if !IsServiceUser(user) {
+		return "", "", fmt.Errorf("compte %q : ce n'est pas un compte de VM Factory", user)
 	}
 	if LevelIndex(o.Level) >= 1 && (o.VMStorage == "" || o.ISOStorage == "") {
 		return "", "", errors.New("stockages des VM et des ISO à choisir")
@@ -240,20 +299,20 @@ func (c *Client) Prepare(o PrepareOptions) (tokenID, secret string, err error) {
 		}
 	}
 	// Compte
-	if !exists("/access/users/" + url.PathEscape(ServiceUser)) {
-		if _, err := c.call(http.MethodPost, "/access/users", url.Values{"userid": {ServiceUser}, "comment": {"VM Factory"}}); err != nil {
+	if !exists("/access/users/" + url.PathEscape(user)) {
+		if _, err := c.call(http.MethodPost, "/access/users", url.Values{"userid": {user}, "comment": {"VM Factory"}}); err != nil {
 			return "", "", err
 		}
 	}
 	// Droits : on retire tous ceux du compte, puis on pose ceux du niveau
-	if err := c.setACL(ACLPlan(o.Level, o.Pool, o.VMStorage, o.ISOStorage)); err != nil {
+	if err := c.setACL(user, ACLPlan(o.Level, o.Pool, o.VMStorage, o.ISOStorage)); err != nil {
 		return "", "", err
 	}
-	tokenID = ServiceUser + "!" + ServiceToken
+	tokenID = user + "!" + ServiceToken
 	if !o.NewToken {
 		return tokenID, "", nil
 	}
-	tpath := "/access/users/" + url.PathEscape(ServiceUser) + "/token/" + ServiceToken
+	tpath := "/access/users/" + url.PathEscape(user) + "/token/" + ServiceToken
 	if exists(tpath) {
 		if _, err := c.call(http.MethodDelete, tpath, nil); err != nil {
 			return "", "", err
@@ -272,8 +331,9 @@ func (c *Client) Prepare(o PrepareOptions) (tokenID, secret string, err error) {
 	return tokenID, tok.Value, nil
 }
 
-// setACL remplace les droits du compte de VM Factory par le plan donné.
-func (c *Client) setACL(plan []ACL) error {
+// setACL remplace les droits du compte de VM Factory (user) par le plan donné. Les droits des autres comptes,
+// y compris ceux de VM Factory pour les autres nœuds d'un cluster, ne sont pas touchés.
+func (c *Client) setACL(user string, plan []ACL) error {
 	data, err := c.call(http.MethodGet, "/access/acl", nil)
 	if err != nil {
 		return err
@@ -290,8 +350,8 @@ func (c *Client) setACL(plan []ACL) error {
 		want[a] = true
 	}
 	for _, a := range cur {
-		if a.Type == "user" && a.UGID == ServiceUser && !want[ACL{a.Path, a.Role}] {
-			if _, err := c.call(http.MethodPut, "/access/acl", url.Values{"path": {a.Path}, "users": {ServiceUser},
+		if a.Type == "user" && a.UGID == user && !want[ACL{a.Path, a.Role}] {
+			if _, err := c.call(http.MethodPut, "/access/acl", url.Values{"path": {a.Path}, "users": {user},
 				"roles": {a.Role}, "delete": {"1"}}); err != nil {
 				return err
 			}
@@ -301,7 +361,7 @@ func (c *Client) setACL(plan []ACL) error {
 	paths = append(paths, plan...)
 	sort.Slice(paths, func(i, j int) bool { return paths[i].Path < paths[j].Path })
 	for _, a := range paths {
-		if _, err := c.call(http.MethodPut, "/access/acl", url.Values{"path": {a.Path}, "users": {ServiceUser},
+		if _, err := c.call(http.MethodPut, "/access/acl", url.Values{"path": {a.Path}, "users": {user},
 			"roles": {a.Role}, "propagate": {"1"}}); err != nil {
 			return err
 		}

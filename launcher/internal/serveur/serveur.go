@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/droits", s.api(true, s.rightsChange))
 	mux.HandleFunc("/api/serveurs/ajouter", s.api(true, s.addServer))
 	mux.HandleFunc("/api/serveurs/retirer", s.api(true, s.removeServer))
+	mux.HandleFunc("/api/serveurs/lecture-seule", s.api(true, s.readOnlySet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	return securityHeaders(mux)
 }
@@ -318,6 +319,7 @@ type serverInfo struct {
 	OK      bool   `json:"joignable"`
 	Version string `json:"version"`
 	Error   string `json:"erreur,omitempty"`
+	RO      bool   `json:"lecture_seule,omitempty"`
 }
 
 func (s *Server) servers(w http.ResponseWriter, r *http.Request, _ string) {
@@ -329,7 +331,7 @@ func (s *Server) servers(w http.ResponseWriter, r *http.Request, _ string) {
 		go func(i int, p Proxmox) {
 			defer wg.Done()
 			cfg := p.Client.Config()
-			info := serverInfo{ID: p.ID, Name: cfg.Name, Node: cfg.Node}
+			info := serverInfo{ID: p.ID, Name: cfg.Name, Node: cfg.Node, RO: cfg.ReadOnly}
 			if v, err := p.Client.Version(); err != nil {
 				info.Error = err.Error()
 			} else {
@@ -426,7 +428,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	busy := s.Jobs.Busy(p.ID)
 	vms, models := []vmRow{}, []vmRow{}
 	for _, g := range guests {
-		if g.Pool != cfg.Pool {
+		if g.Pool != cfg.Pool || !c.OnNode(g) { // cluster : seulement les VM du nœud de ce serveur
 			continue
 		}
 		l := vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status, IPs: ips[g.VMID], Busy: busy[g.VMID]}
@@ -447,7 +449,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	writeJSON(w, map[string]interface{}{
 		"serveur": map[string]interface{}{"id": p.ID, "nom": cfg.Name, "noeud": cfg.Node, "pool": cfg.Pool,
 			"plage": fmt.Sprintf("%d–%d", cfg.VMIDMin, cfg.VMIDMax), "url": cfg.URL, "pont": cfg.WANBridge,
-			"stockage_vm": cfg.VMStorage, "stockage_iso": cfg.ISOStorage, "compte_modele": cfg.ModelUser, "vmid_max": cfg.VMIDMax},
+			"stockage_vm": cfg.VMStorage, "stockage_iso": cfg.ISOStorage, "compte_modele": cfg.ModelUser, "vmid_max": cfg.VMIDMax,
+			"compte": strings.SplitN(cfg.TokenID, "!", 2)[0], "lecture_seule": cfg.ReadOnly},
 		"noeud":    node,
 		"stockage": stor,
 		"vms":      vms,
@@ -473,6 +476,9 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 		writeErr(w, http.StatusNotFound, "serveur inconnu")
 		return
 	}
+	if s.refuseReadOnly(w, p) {
+		return
+	}
 	job, err := s.Jobs.Create(p, account, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -495,6 +501,9 @@ func (s *Server) vmAction(w http.ResponseWriter, r *http.Request, account string
 	p, ok := s.find(req.Server)
 	if !ok {
 		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	if s.refuseReadOnly(w, p) {
 		return
 	}
 	job, err := s.Jobs.Action(p, account, req.VMID, req.Action)

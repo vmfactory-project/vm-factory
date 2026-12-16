@@ -79,6 +79,10 @@ type Fake struct {
 	challenge   string
 	TFA         bool // root@pam a une double authentification (code TFACode)
 	AdminLogins int  // connexions root réussies (tests)
+	// Cluster : nom du cluster simulé ("" : Proxmox seul). ExtraNodes : autres nœuds listés par /nodes (cluster).
+	// Comme sur un vrai cluster, comptes, jetons et droits sont communs à tous les nœuds.
+	Cluster    string
+	ExtraNodes []string
 }
 
 // New crée un faux Proxmox (nœud « pve », pool « vmfactory ») qui n'accepte que ce jeton.
@@ -138,6 +142,13 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p := strings.TrimPrefix(r.URL.Path, "/api2/json")
+	// Autres nœuds du cluster simulé : leurs LECTURES (état, stockages, tâches…) sont celles du nœud « pve ».
+	// Toutes les VM sont sur « pve » : un serveur déclaré sur un autre nœud n'en voit aucune et ne peut pas en créer.
+	for _, n := range f.ExtraNodes {
+		if r.Method == http.MethodGet && strings.HasPrefix(p, "/nodes/"+n+"/") {
+			p = "/nodes/pve/" + strings.TrimPrefix(p, "/nodes/"+n+"/")
+		}
+	}
 	parts := strings.Split(strings.Trim(p, "/"), "/")
 	now := time.Now()
 	t := now.Sub(f.start).Seconds()
@@ -165,7 +176,20 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sort.Slice(list, func(a, b int) bool { return list[a].VMID < list[b].VMID })
 		reply(w, list)
 	case p == "/nodes":
-		reply(w, []map[string]string{{"node": "pve", "status": "online"}})
+		nodes := []map[string]string{{"node": "pve", "status": "online"}}
+		for _, n := range f.ExtraNodes {
+			nodes = append(nodes, map[string]string{"node": n, "status": "online"})
+		}
+		reply(w, nodes)
+	case p == "/cluster/status":
+		st := []map[string]interface{}{{"type": "node", "name": "pve", "local": 1}}
+		if f.Cluster != "" {
+			st = append(st, map[string]interface{}{"type": "cluster", "name": f.Cluster, "nodes": 1 + len(f.ExtraNodes)})
+			for _, n := range f.ExtraNodes {
+				st = append(st, map[string]interface{}{"type": "node", "name": n, "local": 0})
+			}
+		}
+		reply(w, st)
 	case p == "/nodes/pve/storage":
 		reply(w, []map[string]interface{}{
 			{"storage": "local", "type": "dir", "content": "iso,vztmpl,backup", "used": 85 << 30, "total": 100 << 30, "active": 1},

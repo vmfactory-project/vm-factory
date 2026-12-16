@@ -2,15 +2,15 @@
 # Installe VM Factory dans un conteneur LXC Debian 13, sur CE nœud Proxmox VE (étape 2f).
 #
 # Ce script n'est pas lancé tel quel : tools/proxmox/paquet-conteneur.sh l'assemble avec le serveur compilé dans
-# un seul fichier, paquets/vmfactory-conteneur-<version>.sh. Copiez ce fichier sur le nœud, puis, EN ROOT :
+# un seul fichier, paquets/vmfactory-conteneur-<version>.sh. Copiez ce fichier sur le nœud sous le nom fixe /root/vmfactory-conteneur.sh, puis, EN ROOT :
 #
-#   bash vmfactory-conteneur-<version>.sh                          installation (questions posées une à une)
-#   bash vmfactory-conteneur-<version>.sh --mettre-a-jour <CTID>   mise à jour du conteneur <CTID> (données gardées)
-#   bash vmfactory-conteneur-<version>.sh --nom <CTID> <nom>       donne un nom à la page (ex. vmfactory.maison.internal) :
-#                                                                  nouveau certificat, donc NOUVELLE empreinte
-#   bash vmfactory-conteneur-<version>.sh --tailscale <CTID>       relie le conteneur à Tailscale (accès à distance,
-#                                                                  nœuds sur d'autres réseaux, adresse https://….ts.net)
-#   bash vmfactory-conteneur-<version>.sh --sans-tailscale <CTID>  retire Tailscale du conteneur
+#   bash vmfactory-conteneur.sh                          installation (questions posées une à une)
+#   bash vmfactory-conteneur.sh --mettre-a-jour <CTID>   mise à jour du conteneur <CTID> (données gardées)
+#   bash vmfactory-conteneur.sh --nom <CTID> <nom>       donne un nom à la page (ex. vmfactory.maison.internal) :
+#                                                        nouveau certificat, donc NOUVELLE empreinte
+#   bash vmfactory-conteneur.sh --tailscale <CTID>       relie le conteneur à Tailscale (accès à distance,
+#                                                        nœuds sur d'autres réseaux, adresse https://….ts.net)
+#   bash vmfactory-conteneur.sh --sans-tailscale <CTID>  retire Tailscale du conteneur
 #
 # Ce que fait l'installation :
 #   - télécharge le modèle Debian 13 de Proxmox s'il n'est pas déjà là ;

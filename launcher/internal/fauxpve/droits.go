@@ -137,6 +137,16 @@ func (f *Fake) who(r *http.Request) string {
 	return ""
 }
 
+// caller : compte Proxmox du jeton qui appelle (vmfactory@pve pour le jeton de départ).
+func (f *Fake) caller(r *http.Request) string {
+	id := f.tokens[r.Header.Get("Authorization")]
+	if id == "" {
+		id = f.user
+	}
+	u, _, _ := strings.Cut(id, "!")
+	return u
+}
+
 // guard : contrôle des droits du jeton principal sur les actions qui modifient une VM (comme Proxmox).
 func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []string) bool {
 	need, vmid := "", 0
@@ -160,7 +170,7 @@ func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []s
 		vmid, _ = strconv.Atoi(r.PostForm.Get("vmid"))
 		need = "VM.Backup"
 	}
-	if need == "" || f.can(pve.ServiceUser, need, vmid) {
+	if need == "" || f.can(f.caller(r), need, vmid) {
 		return false
 	}
 	fail(w, 403, fmt.Sprintf("Permission check failed (/vms/%d, %s)", vmid, need))
@@ -205,7 +215,7 @@ func (f *Fake) access(w http.ResponseWriter, r *http.Request, p, who string) boo
 		if who == "admin" {
 			reply(w, map[string]map[string]int{"/": boolMap(f.roles["Administrator"])})
 		} else {
-			reply(w, f.perms(pve.ServiceUser))
+			reply(w, f.perms(f.caller(r)))
 		}
 		return true
 	}
