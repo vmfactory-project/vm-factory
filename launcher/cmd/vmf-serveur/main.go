@@ -26,7 +26,7 @@ import (
 	"vmfactory/launcher/internal/serveur"
 )
 
-const version = "2f.6 (essai)"
+const version = "2f.7 (essai)"
 
 func main() {
 	data := flag.String("donnees", "donnees-serveur", "dossier des données : comptes, certificat, serveurs Proxmox")
@@ -125,11 +125,18 @@ func main() {
 		fmt.Println("Aucun compte encore : la page vous demandera de créer le vôtre.")
 		fmt.Printf("Code de première connexion : %s (aussi dans %s)\n", setupCode, filepath.Join(*data, serveur.SetupCodeFile))
 	}
-	// Adresses suivantes (ex. port 443 en plus du 8443) : un échec est signalé, le serveur continue sur les autres.
+	// Adresses suivantes (ex. port 443 de l'adresse du conteneur) : facultatives. Au démarrage de la machine, l'adresse
+	// peut ne pas être encore en place : on réessaie toutes les 5 secondes, sans bloquer les autres adresses.
 	for _, a := range addrs[1:] {
 		go func(a string) {
-			if err := newServer(a).ListenAndServeTLS("", ""); err != nil {
-				log.Printf("ATTENTION : écoute impossible sur %s (%v) ; le serveur reste joignable sur %s", a, err, addrs[0])
+			warned := false
+			for {
+				err := newServer(a).ListenAndServeTLS("", "")
+				if !warned {
+					log.Printf("ATTENTION : écoute impossible sur %s pour l'instant (%v) ; nouvel essai toutes les 5 secondes. Le serveur reste joignable sur %s", a, err, addrs[0])
+					warned = true
+				}
+				time.Sleep(5 * time.Second)
 			}
 		}(a)
 	}

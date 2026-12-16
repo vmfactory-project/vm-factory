@@ -222,7 +222,7 @@ disable_tailscale() {
     ctq tailscale logout >/dev/null 2>&1 || true
     ct bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get purge -y -q tailscale &&
       rm -f /etc/apt/sources.list.d/tailscale.list /usr/share/keyrings/tailscale-archive-keyring.gpg /etc/apt/apt.conf.d/52vmfactory-tailscale &&
-      rm -rf /var/lib/tailscale && apt-get update -q' || die "retrait du paquet Tailscale impossible (voir ci-dessus)."
+      rm -rf /var/lib/tailscale && apt-get autoremove -y -q && apt-get update -q' || die "retrait du paquet Tailscale impossible (voir ci-dessus)."
     echo "Tailscale désinstallé du conteneur."
   else
     echo "Tailscale n'est pas installé dans ce conteneur."

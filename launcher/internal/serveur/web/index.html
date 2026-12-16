@@ -80,7 +80,6 @@
   .bkopen { align-self:flex-start; margin:10px 0 4px; }
   .bk select { height:32px; font-size:12.5px; padding:0 8px; }
   /* Mises à jour des VM (2d.4) */
-  #majCard { margin-top:16px; }
   .mj { display:grid; grid-template-columns:minmax(150px, 1.2fr) 90px minmax(200px, 2fr) auto; gap:10px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); font-size:13px; }
   .mj .st { color:var(--sub); } .mj .st b { color:var(--ink); font-weight:600; }
   .mj .st .warn { color:var(--warn); } .mj .st .good { color:#9BE3B0; } .mj .st .bad { color:var(--bad); }
@@ -115,7 +114,8 @@
   .tabwrap { display:contents; }
   /* Disposition (2e) */
   .zone-bas { display:flex; flex-direction:column; gap:20px; margin-top:20px; }
-  .zone-bas:empty { margin-top:0; }
+  .zone-bas.vide { margin-top:0; }  /* aucun bloc visible en bas : pas d'espace vide sous les colonnes */
+  .editing .zone-bas.vide { margin-top:20px; min-height:60px; }
   .blk-hidden { display:none !important; }
   .layoutbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; background:var(--card); border:1px solid var(--acc); border-radius:10px; padding:10px 14px; margin:0 0 16px; font-size:13px; }
   .layoutbar > span:first-child { flex:1; min-width:240px; }
@@ -305,10 +305,6 @@
         <div class="vm hd" id="vmHead" aria-hidden="true"><span class="c-name">VM</span><span class="c-state">État</span><span class="c-ip">Adresse</span></div>
         <div id="vmList" role="list"></div>
       </section>
-      <section class="card" data-block="taches"><div class="head"><h2>Dernières tâches</h2><span class="small mute">historique de Proxmox</span></div><div id="taches"></div></section>
-      </div>
-    </div>
-      <div class="col zone-bas" data-zone="bas">
       <!-- Mises à jour des VM du pool (2d.4) -->
       <section class="card" id="majCard" data-block="maj" hidden>
         <div class="head"><h2>Mises à jour des VM du pool</h2>
@@ -319,6 +315,10 @@
           Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la mise à jour, puis la rééteint. Les instantanés <span class="mono">vmf-avant-maj-…</span>
           restent dans Proxmox (VM &gt; Instantanés) : supprimez-les quand la mise à jour vous convient.</p>
       </section>
+      <section class="card" data-block="taches"><div class="head"><h2>Dernières tâches</h2><span class="small mute">historique de Proxmox</span></div><div id="taches"></div></section>
+      </div>
+    </div>
+      <div class="col zone-bas" data-zone="bas">
       </div>
     </div>
     <section id="auditView" hidden>
@@ -550,7 +550,7 @@ async function start() {
     $("who").textContent = st.compte;
     $("logout").hidden = !!st.sansConnexion; // connexion désactivée (serveur limité à ce PC) : rien à fermer
     show("app");
-    defaultLayout = readLayout(); // disposition d'origine, avant celle d'un serveur
+    defaultLayout = readLayout(); fixBas(); // disposition d'origine, avant celle d'un serveur
     await loadServers();
   } catch (e) { show("login"); $("lErr").hidden = false; $("lErr").textContent = e.message; }
 }
@@ -925,7 +925,7 @@ async function loadMaj() {
   if (!current) return;
   const srv = current.id;
   try { const d = await api("/api/maj?srv=" + encodeURIComponent(srv)); if (current && current.id === srv) { majData = d; renderMaj(); } }
-  catch (e) { $("majCard").hidden = false; $("majErr").hidden = false; $("majErr").textContent = e.message; }
+  catch (e) { $("majCard").hidden = false; fixBas(); $("majErr").hidden = false; $("majErr").textContent = e.message; }
 }
 function majStatus(v) {
   const i = v.info, st = el("div", { class: "st" });
@@ -940,7 +940,7 @@ function majStatus(v) {
 }
 function renderMaj() {
   const d = majData; if (!d) return;
-  $("majCard").hidden = false; $("majErr").hidden = true;
+  $("majCard").hidden = false; fixBas(); $("majErr").hidden = true;
   $("majAll").hidden = !d.configure; $("majNote").hidden = false;
   lock($("majCard"), !d.configure, NEED_VMS);
   const list = $("majList"); list.replaceChildren();
@@ -1132,7 +1132,12 @@ function applyZone(name, lay) {
   for (const b of blocksIn(zone)) if (!ids.includes(b.dataset.block)) zone.append(b);
   for (const b of blocksIn(zone)) b.classList.toggle("blk-hidden", (lay.masques || []).includes(b.dataset.block));
 }
-function applyLayout(lay) { for (const z of ["jauges", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); }
+function applyLayout(lay) { for (const z of ["jauges", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); fixBas(); }
+// Zone du bas sans bloc visible : sans marge (le bloc des mises à jour est caché tant qu'il n'est pas chargé)
+function fixBas() {
+  const z = document.querySelector('[data-zone="bas"]');
+  if (z) z.classList.toggle("vide", !blocksIn(z).some((b) => !b.hidden && !b.classList.contains("blk-hidden")));
+}
 // Disposition du serveur affiché : on repart de la disposition par défaut, puis on applique la sienne.
 async function loadLayout() {
   if (!defaultLayout) defaultLayout = readLayout();
@@ -1148,7 +1153,7 @@ async function loadLayout() {
   updateBang();
 }
 function saveLayout() {
-  layout = readLayout(); updateBang();
+  layout = readLayout(); updateBang(); fixBas();
   if (!current) return;
   const srv = current.id, lay = layout;
   clearTimeout(saveTimer);
