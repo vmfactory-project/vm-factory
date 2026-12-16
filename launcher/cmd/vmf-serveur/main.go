@@ -26,16 +26,28 @@ import (
 	"vmfactory/launcher/internal/serveur"
 )
 
-const version = "2f.5 (essai)"
+const version = "2f.6 (essai)"
 
 func main() {
 	data := flag.String("donnees", "donnees-serveur", "dossier des données : comptes, certificat, serveurs Proxmox")
-	listen := flag.String("ecoute", "127.0.0.1:8443", "adresse et port d'écoute (127.0.0.1 = ce PC seulement)")
+	listen := flag.String("ecoute", "127.0.0.1:8443", "adresse et port d'écoute (127.0.0.1 = ce PC seulement) ; plusieurs, séparés par des virgules : la première est obligatoire, les suivantes facultatives (ex. :8443,192.0.2.50:443)")
 	names := flag.String("noms", "", "noms ou adresses supplémentaires du certificat, séparés par des virgules")
 	project := flag.String("projet", "..", "dossier du projet (tools/, agents/) : sert à fabriquer le CD d'outils des modèles")
 	login := flag.String("connexion", "auto", "auto : connexion demandée seulement si le serveur est joignable depuis le réseau ; oui : toujours")
 	flag.Parse()
-	local := serveur.IsLoopbackListen(*listen)
+	var addrs []string
+	for _, a := range strings.Split(*listen, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			addrs = append(addrs, a)
+		}
+	}
+	if len(addrs) == 0 {
+		log.Fatal("-ecoute : aucune adresse")
+	}
+	local := true // connexion facultative seulement si TOUTES les adresses sont limitées à ce PC
+	for _, a := range addrs {
+		local = local && serveur.IsLoopbackListen(a)
+	}
 	if *login != "auto" && *login != "oui" {
 		log.Fatalf("-connexion : « auto » ou « oui » attendu (la connexion ne peut pas être désactivée sur le réseau)")
 	}
@@ -54,8 +66,10 @@ func main() {
 			hosts = append(hosts, h)
 		}
 	}
-	if host, _, err := net.SplitHostPort(*listen); err == nil && host != "" && host != "0.0.0.0" && host != "::" {
-		hosts = append(hosts, host)
+	for _, a := range addrs {
+		if host, _, err := net.SplitHostPort(a); err == nil && host != "" && host != "0.0.0.0" && host != "::" {
+			hosts = append(hosts, host)
+		}
 	}
 	cert, fp, err := serveur.LoadOrCreateCert(*data, hosts)
 	if err != nil {
@@ -75,11 +89,14 @@ func main() {
 	}
 	s := &serveur.Server{SetupCode: setupCode, Accounts: accounts, Sessions: serveur.NewSessions(serveur.SessionIdle, serveur.SessionMax), Servers: servers, Jobs: serveur.NewJobs(), Version: version, DataDir: *data, NoLogin: noLogin, ProjectDir: *project}
 	s.StartAuditLoop(serveur.AuditEvery) // audit des serveurs équipés d'un jeton d'audit, toutes les 30 minutes
-	srv := &http.Server{
-		Addr:              *listen,
-		Handler:           s.Handler(),
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
-		ReadHeaderTimeout: 10 * time.Second,
+	handler := s.Handler()               // un seul gestionnaire pour toutes les adresses
+	newServer := func(addr string) *http.Server {
+		return &http.Server{
+			Addr:              addr,
+			Handler:           handler,
+			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+			ReadHeaderTimeout: 10 * time.Second,
+		}
 	}
 
 	fmt.Printf("VM Factory — serveur (édition perso), version %s\n", version)
@@ -92,10 +109,14 @@ func main() {
 		fmt.Println("  aucun : ajoutez-en un depuis la page (« Ajouter un serveur »)")
 	}
 	fmt.Printf("Empreinte du certificat : %s\n", fp)
-	if host, port, err := net.SplitHostPort(*listen); err == nil && (host == "" || host == "0.0.0.0" || host == "::") {
-		fmt.Printf("Ouvrez : https://<adresse de cette machine>:%s/\n", port)
-	} else {
-		fmt.Printf("Ouvrez : https://%s/   (Ctrl+C pour arrêter)\n", *listen)
+	for _, a := range addrs {
+		if host, port, err := net.SplitHostPort(a); err == nil && (host == "" || host == "0.0.0.0" || host == "::") {
+			fmt.Printf("Ouvrez : https://<adresse de cette machine>:%s/\n", port)
+		} else if host, port, err := net.SplitHostPort(a); err == nil && port == "443" {
+			fmt.Printf("Ouvrez : https://%s/\n", host)
+		} else {
+			fmt.Printf("Ouvrez : https://%s/\n", a)
+		}
 	}
 	switch {
 	case noLogin:
@@ -104,7 +125,15 @@ func main() {
 		fmt.Println("Aucun compte encore : la page vous demandera de créer le vôtre.")
 		fmt.Printf("Code de première connexion : %s (aussi dans %s)\n", setupCode, filepath.Join(*data, serveur.SetupCodeFile))
 	}
-	if err := srv.ListenAndServeTLS("", ""); err != nil {
+	// Adresses suivantes (ex. port 443 en plus du 8443) : un échec est signalé, le serveur continue sur les autres.
+	for _, a := range addrs[1:] {
+		go func(a string) {
+			if err := newServer(a).ListenAndServeTLS("", ""); err != nil {
+				log.Printf("ATTENTION : écoute impossible sur %s (%v) ; le serveur reste joignable sur %s", a, err, addrs[0])
+			}
+		}(a)
+	}
+	if err := newServer(addrs[0]).ListenAndServeTLS("", ""); err != nil {
 		fmt.Fprintln(os.Stderr, "ÉCHEC :", err)
 		os.Exit(1)
 	}

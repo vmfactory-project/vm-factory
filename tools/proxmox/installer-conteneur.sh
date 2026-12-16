@@ -10,13 +10,15 @@
 #                                                                  nouveau certificat, donc NOUVELLE empreinte
 #   bash vmfactory-conteneur-<version>.sh --tailscale <CTID>       relie le conteneur à Tailscale (accès à distance,
 #                                                                  nœuds sur d'autres réseaux, adresse https://….ts.net)
+#   bash vmfactory-conteneur-<version>.sh --sans-tailscale <CTID>  retire Tailscale du conteneur
 #
 # Ce que fait l'installation :
 #   - télécharge le modèle Debian 13 de Proxmox s'il n'est pas déjà là ;
 #   - crée un conteneur NON privilégié (1 cœur, 512 Mo, 4 Go), adresse FIXE, démarrage avec le nœud ;
 #   - y applique les mises à jour de Debian et active les mises à jour de sécurité automatiques ;
 #   - y installe le serveur VM Factory comme service (compte système « vmfactory », sans droits root),
-#     joignable en HTTPS sur le port 8443, connexion obligatoire ;
+#     joignable en HTTPS sur le port 443 de son adresse (https://<adresse>/, sans numéro de port) et sur le port
+#     8443, connexion obligatoire ;
 #   - affiche l'adresse, l'empreinte du certificat et le CODE DE PREMIÈRE CONNEXION ;
 #   - si demandé : un nom pour la page, et Tailscale dans le conteneur.
 # Rien n'est modifié sur le nœud en dehors du nouveau conteneur et du modèle Debian téléchargé (avec Tailscale : deux
@@ -116,6 +118,7 @@ wait_service() {
 valid_name() { [[ ${#1} -le 253 && $1 =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$ ]]; }
 
 # Service systemd de VM Factory ; $1 = adresses et noms du certificat (séparés par des virgules).
+# Le port 443 n'est ouvert que sur l'adresse locale du conteneur : Tailscale (« serve ») a le sien sur son adresse.
 write_unit() {
   cat > "$TMP/vmfactory.service" <<EOF
 [Unit]
@@ -127,7 +130,10 @@ Wants=network-online.target
 User=vmfactory
 Group=vmfactory
 WorkingDirectory=$DATA
-ExecStart=$OPT/vmf-serveur -donnees $DATA -ecoute :$PORT -projet $OPT/projet -noms $1
+ExecStart=$OPT/vmf-serveur -donnees $DATA -ecoute :$PORT,$IP:443 -projet $OPT/projet -noms $1
+# port 443 sans droits root : seulement la permission d'ouvrir les ports sous 1024
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=on-failure
 RestartSec=5
 UMask=0077
@@ -207,6 +213,31 @@ enable_tailscale() {
   fi
 }
 
+# Retire Tailscale du conteneur : publication arrêtée, déconnexion, paquet et dépôt retirés, interface VPN retirée.
+disable_tailscale() {
+  local conf=/etc/pve/lxc/$CTID.conf
+  step "Retrait de Tailscale du conteneur $CTID"
+  if ctq bash -c 'command -v tailscale' >/dev/null 2>&1; then
+    ctq tailscale serve reset >/dev/null 2>&1 || true
+    ctq tailscale logout >/dev/null 2>&1 || true
+    ct bash -c 'export DEBIAN_FRONTEND=noninteractive; apt-get purge -y -q tailscale &&
+      rm -f /etc/apt/sources.list.d/tailscale.list /usr/share/keyrings/tailscale-archive-keyring.gpg /etc/apt/apt.conf.d/52vmfactory-tailscale &&
+      rm -rf /var/lib/tailscale && apt-get update -q' || die "retrait du paquet Tailscale impossible (voir ci-dessus)."
+    echo "Tailscale désinstallé du conteneur."
+  else
+    echo "Tailscale n'est pas installé dans ce conteneur."
+  fi
+  if grep -q '^lxc.cgroup2.devices.allow: c 10:200 rwm$' "$conf"; then
+    grep -vxF -e 'lxc.cgroup2.devices.allow: c 10:200 rwm' -e 'lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file' "$conf" > "$TMP/ct.conf" || true
+    cat "$TMP/ct.conf" > "$conf"
+    echo "Interface VPN retirée de $conf ; redémarrage du conteneur…"
+    pct reboot "$CTID"
+    wait_ct
+    wait_service
+  fi
+  echo "Dans la console Tailscale (page Machines), supprimez aussi la machine « $(ctq hostname) » : elle y reste, déconnectée."
+}
+
 show_access() { # adresse, empreinte, code
   local fp code
   fp=$(ctq journalctl -u vmfactory -o cat 2>/dev/null | sed -n 's/^Empreinte du certificat : //p' | tail -n 1)
@@ -217,8 +248,11 @@ show_access() { # adresse, empreinte, code
   echo
   local ts
   ts=$(ts_name)
-  [ -n "${1:-}" ] && echo " Adresse : https://$1:$PORT/"
-  [ -n "${2:-}" ] && echo " Avec son nom : https://$2:$PORT/   (une fois ce nom déclaré dans votre DNS ou votre fichier hosts)"
+  local p=":$PORT"
+  if [ -n "${1:-}" ] && ctq bash -c "exec 3<>/dev/tcp/$1/443" 2>/dev/null; then p=""; fi
+  [ -n "${1:-}" ] && echo " Adresse : https://$1$p/"
+  [ -n "${2:-}" ] && echo " Avec son nom : https://$2$p/   (une fois ce nom déclaré dans votre DNS ou votre fichier hosts)"
+  if [ -n "${1:-}" ] && [ -n "$p" ]; then echo "   (port 443 indisponible : adresse avec :$PORT ; détails : pct exec $CTID -- journalctl -u vmfactory)"; fi
   if [ -n "$ts" ] && ctq tailscale serve status 2>/dev/null | grep -F ":$PORT" >/dev/null; then
     echo " Par Tailscale : https://$ts/   (certificat reconnu par le navigateur, aucune empreinte à comparer)"
   fi
@@ -250,6 +284,7 @@ case "${1:-}" in
     step "Mise à jour de VM Factory vers $VERSION (données gardées : comptes, serveurs, dispositions)"
     ct systemctl stop vmfactory
     push_files
+    write_unit "$IP,$HOST${NAME:+,$NAME}"
     ct systemctl start vmfactory
     wait_service
     show_access "$IP" "$NAME"
@@ -277,8 +312,13 @@ case "${1:-}" in
     enable_tailscale
     show_access "$IP" "$NAME"
     exit 0 ;;
+  --sans-tailscale)
+    existing "${2:-}"
+    disable_tailscale
+    show_access "$IP" "$NAME"
+    exit 0 ;;
   "") ;;
-  *) die "option inconnue : $1 (options : --mettre-a-jour <CTID>, --nom <CTID> <nom>, --tailscale <CTID>)" ;;
+  *) die "option inconnue : $1 (options : --mettre-a-jour <CTID>, --nom <CTID> <nom>, --tailscale <CTID>, --sans-tailscale <CTID>)" ;;
 esac
 
 # --- Questions ---

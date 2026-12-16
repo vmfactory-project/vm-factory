@@ -646,7 +646,7 @@ function pick(id) {
   current = servers.find((s) => s.id === id);
   last = null; removeArmed = 0;
   remember.set(id);
-  loadDomain(); auditData = null; majData = null; $("majList").replaceChildren(); $("majCard").hidden = true; $("aGrid").replaceChildren(); if (mode === "audit") loadAudit(false);
+  loadDomain(); auditData = null; majData = null; majKey = ""; $("majList").replaceChildren(); $("majCard").hidden = true; $("aGrid").replaceChildren(); if (mode === "audit") loadAudit(false);
   $("srvName").textContent = current.nom;
   renderServerList();
   setReachable(current.joignable, current.version);
@@ -705,7 +705,9 @@ async function refresh() {
     // Audit fait pendant que Proxmox ne répondait pas : on le redemande (le serveur le refait au bout d'une minute)
     if (auditData && auditData.rapport && auditData.rapport.injoignable && Date.now() - auditAsked > 60000) loadAudit(false);
   }
-  if (!majData) loadMaj(); else renderMajJobs(d.travaux);
+  // Liste des mises à jour relue quand les VM du pool changent (création, suppression, démarrage, arrêt)
+  const majKeyNow = d.vms.map((v) => v.vmid + ":" + v.etat).sort().join(",");
+  if (!majData || majKeyNow !== majKey) { majKey = majKeyNow; loadMaj(); } else renderMajJobs(d.travaux);
   renderVMs(d);
   renderModels(d.modeles);
   renderTasks(d.taches);
@@ -917,7 +919,7 @@ function renderAudit() {
 }
 
 // --- Mises à jour des VM du pool (2d.4) ---
-let majData = null;
+let majData = null, majKey = "";
 const majActs = ["verifier", "mettre-a-jour", "redemarrer"];
 async function loadMaj() {
   if (!current) return;
