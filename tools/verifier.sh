@@ -6,7 +6,7 @@
 # Résultat : 0 = tout est bon ; 1 = au moins un problème (détaillé à l'écran, ligne [ÉCHEC]).
 #
 # Ce qui est vérifié :
-#   1. syntaxe de tous les scripts shell (.sh) et de l'outil professeur (tools/vmfactory) ;
+#   1. syntaxe de tous les scripts shell (.sh) et de l'outil de fabrication des images (tools/vmfactory) ;
 #   2. lecture de tous les template.toml, feature.toml et script.toml, avec les mêmes règles que « vmfactory catalog » ;
 #   3. lanceur Go : compilation, « go vet » et tests automatiques (si Go est installé) ;
 #   4. facultatif, si les outils sont présents : JavaScript de l'interface (node) et scripts PowerShell (pwsh).
@@ -14,8 +14,7 @@ set -u
 ROOT=$(cd "${1:-$(dirname "$0")/..}" && pwd) || exit 1
 cd "$ROOT" || exit 1
 TMP=$(mktemp -d)
-CA_CREATED=""
-cleanup() { rm -rf "$TMP"; [ -n "$CA_CREATED" ] && rm -f "$CA_CREATED"; }
+cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
 
 nb_ok=0; nb_ko=0
@@ -31,7 +30,7 @@ echo; echo "1. Syntaxe des scripts"
 bad=0
 while IFS= read -r -d '' f; do
   if ! bash -n "$f" 2>"$TMP/err"; then ko "${f#./}"; show "$TMP/err"; bad=1; fi
-done < <(find . -path ./work -prune -o -path ./server/www -prune -o -name '*.sh' -print0)
+done < <(find . -path ./work -prune -o -path ./server -prune -o -path ./paquets -prune -o -name '*.sh' -print0)
 [ $bad = 0 ] && ok "scripts shell (.sh)"
 if python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])' tools/vmfactory 2>"$TMP/err"
 then ok "tools/vmfactory (Python)"; else ko "tools/vmfactory (Python)"; show "$TMP/err"; fi
@@ -84,9 +83,7 @@ then ok "$(tail -n 1 "$TMP/toml")"; else ko "fichiers .toml"; show "$TMP/toml"; 
 echo; echo "3. Lanceur (Go)"
 if command -v go >/dev/null; then
   info "$(go version)"
-  # Le certificat embarqué (ca.pem) est créé par build-launcher.sh et n'est pas dans git : un fichier vide suffit aux tests.
-  if [ ! -e launcher/internal/fetch/ca.pem ]; then : > launcher/internal/fetch/ca.pem; CA_CREATED="$ROOT/launcher/internal/fetch/ca.pem"; fi
-  (cd launcher && go build -o /dev/null . ) >"$TMP/err" 2>&1 && ok "compilation" || { ko "compilation"; show "$TMP/err"; }
+  (cd launcher && go build ./... ) >"$TMP/err" 2>&1 && ok "compilation (tous les programmes)" || { ko "compilation"; show "$TMP/err"; }
   (cd launcher && GOOS=windows go build -o /dev/null . ) >"$TMP/err" 2>&1 && ok "compilation pour Windows" || { ko "compilation pour Windows"; show "$TMP/err"; }
   (cd launcher && go vet ./... ) >"$TMP/err" 2>&1 && ok "go vet (erreurs fréquentes)" || { ko "go vet"; show "$TMP/err"; }
   if (cd launcher && go test ./... ) >"$TMP/err" 2>&1; then ok "tests automatiques ($(grep -c '^ok' "$TMP/err") paquets)"
@@ -111,7 +108,7 @@ if command -v pwsh >/dev/null; then
   while IFS= read -r -d '' f; do
     if ! pwsh -NoProfile -Command '$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e); if($e){$e|%{"ligne $($_.Extent.StartLineNumber) : $($_.Message)"}; exit 1}' "$f" >"$TMP/err" 2>&1
     then ko "${f#./}"; show "$TMP/err"; bad=1; fi
-  done < <(find . -path ./work -prune -o -path ./server/www -prune -o -name '*.ps1' -print0)
+  done < <(find . -path ./work -prune -o -path ./server -prune -o -name '*.ps1' -print0)
   [ $bad = 0 ] && ok "scripts PowerShell (.ps1)"
 else
   info "pwsh absent : scripts PowerShell non vérifiés"

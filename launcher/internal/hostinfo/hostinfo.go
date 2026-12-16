@@ -1,4 +1,4 @@
-// Package hostinfo donne les capacités du PC (processeurs, mémoire) pour guider l'étudiant
+// Package hostinfo donne les capacités du PC (processeurs, mémoire) pour guider l'utilisateur
 // (« votre PC : 8 cœurs, 16 Go ») et éviter de demander plus de ressources qu'il n'en a.
 package hostinfo
 

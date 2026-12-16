@@ -1,0 +1,169 @@
+// Package pve parle à l'API d'un serveur Proxmox VE (version 9) pour y créer les VM de VM Factory.
+//
+// Principe :
+//   - chaque image est un MODÈLE Proxmox (template), fabriqué une fois à la main ;
+//   - chaque VM créée est un CLONE LIÉ de ce modèle, rangé dans le pool « vmfactory » ;
+//   - le CD de configuration LABCFG (le même que pour VirtualBox et VMware) est envoyé sur le stockage ISO ;
+//   - le lanceur s'authentifie avec un jeton d'API dont les droits sont limités à ce pool.
+//
+// Bibliothèque standard de Go uniquement (net/http, encoding/json) : aucune dépendance à installer.
+//
+// Réalisé par Julien CHATILLON et François FERMENT.
+package pve
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// Config : contenu du fichier proxmox.toml (exemple commenté : config/proxmox.example.toml).
+type Config struct {
+	Name      string // nom affiché (ex. « Maison ») ; par défaut : le nom du nœud
+	VMStorage string // stockage des disques des VM, affiché sur le tableau de bord (par défaut « local-lvm »)
+	// Jeton d'AUDIT (étape 2d), séparé de celui qui crée les VM : compte vmfactory-audit@pve, lecture seule
+	// (PVEAuditor) plus le seul droit de sauvegarder. Facultatif : sans lui, l'audit propose de le configurer.
+	AuditTokenID     string
+	AuditTokenSecret string
+	// Jeton de MISE À JOUR (étape 2d.4) : compte vmfactory-maj@pve, rôle VMFactoryUpdate sur le seul pool. Il peut
+	// lancer des commandes dans les VM du pool (root dans ces VM) : facultatif, à part, avec une date d'expiration.
+	MajTokenID     string
+	MajTokenSecret string
+	ModelUser      string // compte qui existe DANS les modèles (preparer.sh --proxmox --compte, par défaut « user ») : l'agent le renomme
+	URL            string // https://192.0.2.10:8006
+	Node           string // nom du nœud Proxmox (affiché dans l'interface web, ex. « pve »)
+	Pool           string // pool qui contient les modèles et les VM de VM Factory
+	ISOStorage     string // stockage qui accepte les images ISO (en général « local »)
+	TokenID        string // vmfactory@pve!lanceur
+	TokenSecret    string // secret du jeton (affiché une seule fois à sa création)
+	Fingerprint    string // empreinte SHA-256 du certificat du serveur (AA:BB:…)
+	WANBridge      string // pont des cartes « nat » et « bridged » du plan (réseau de la box), ex. vmbr0
+	VMIDMin        int    // plage de numéros réservée aux VM de VM Factory
+	VMIDMax        int
+	// Bridges : réseau interne du plan (lan_server…) -> pont Proxmox (vmbr101…). Section [reseaux] du fichier.
+	Bridges map[string]string
+}
+
+// LoadConfig lit un fichier proxmox.toml.
+//
+// Seule une petite partie du format TOML est comprise, ce qui suffit à ce fichier :
+// lignes « cle = "texte" » ou « cle = nombre », commentaires après #, et sections [nom].
+func LoadConfig(path string) (Config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("fichier de configuration Proxmox illisible : %w", err)
+	}
+	defer f.Close()
+
+	cfg := Config{Bridges: map[string]string{}}
+	section := ""
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(stripComment(sc.Text()))
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = strings.TrimSpace(line[1 : len(line)-1])
+			continue
+		}
+		key, raw, ok := strings.Cut(line, "=")
+		if !ok {
+			return Config{}, fmt.Errorf("%s, ligne %d : « cle = valeur » attendu", path, n)
+		}
+		key, raw = strings.TrimSpace(key), strings.TrimSpace(raw)
+		val, isText := raw, false
+		if len(raw) >= 2 && strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
+			val, isText = raw[1:len(raw)-1], true
+		}
+		if section == "reseaux" { // réseau du plan -> pont Proxmox
+			cfg.Bridges[key] = val
+			continue
+		}
+		if section != "" {
+			return Config{}, fmt.Errorf("%s, ligne %d : section [%s] inconnue (seule [reseaux] existe)", path, n, section)
+		}
+		if err := cfg.set(key, val, isText); err != nil {
+			return Config{}, fmt.Errorf("%s, ligne %d : %w", path, n, err)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return Config{}, err
+	}
+	if cfg.ModelUser == "" {
+		// Fichier écrit avant l'étape 2b.4 (sans compte_modele) : ses modèles ont été préparés avec l'ancien
+		// compte par défaut « labo ». Les serveurs ajoutés depuis la page ont toujours la clé compte_modele.
+		cfg.ModelUser = "labo"
+	}
+	cfg.SetDefaults() // nom, vm_storage (« local-lvm »), compte_modele (« user », compte de preparer.sh --proxmox)
+	return cfg, cfg.Check()
+}
+
+// stripComment retire un commentaire (# …) qui n'est pas entre guillemets.
+func stripComment(s string) string {
+	inText := false
+	for i, c := range s {
+		switch {
+		case c == '"':
+			inText = !inText
+		case c == '#' && !inText:
+			return s[:i]
+		}
+	}
+	return s
+}
+
+func (c *Config) set(key, val string, isText bool) error {
+	text := map[string]*string{
+		"nom": &c.Name, "vm_storage": &c.VMStorage, "compte_modele": &c.ModelUser,
+		"audit_token_id": &c.AuditTokenID, "audit_token_secret": &c.AuditTokenSecret,
+		"maj_token_id": &c.MajTokenID, "maj_token_secret": &c.MajTokenSecret,
+		"url": &c.URL, "node": &c.Node, "pool": &c.Pool, "iso_storage": &c.ISOStorage,
+		"token_id": &c.TokenID, "token_secret": &c.TokenSecret, "fingerprint": &c.Fingerprint, "wan_bridge": &c.WANBridge,
+	}
+	num := map[string]*int{"vmid_min": &c.VMIDMin, "vmid_max": &c.VMIDMax}
+	if p, ok := text[key]; ok {
+		if !isText {
+			return fmt.Errorf("%s : texte entre guillemets attendu", key)
+		}
+		*p = val
+		return nil
+	}
+	if p, ok := num[key]; ok {
+		v, err := strconv.Atoi(val)
+		if err != nil || isText {
+			return fmt.Errorf("%s : nombre entier attendu (sans guillemets)", key)
+		}
+		*p = v
+		return nil
+	}
+	return fmt.Errorf("clé inconnue %q", key)
+}
+
+// Check vérifie que la configuration est complète et cohérente.
+func (c Config) Check() error {
+	missing := []string{}
+	for _, f := range []struct{ name, val string }{
+		{"url", c.URL}, {"node", c.Node}, {"pool", c.Pool}, {"iso_storage", c.ISOStorage},
+		{"token_id", c.TokenID}, {"token_secret", c.TokenSecret}, {"wan_bridge", c.WANBridge},
+	} {
+		if f.val == "" {
+			missing = append(missing, f.name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("configuration Proxmox incomplète, à renseigner : %s", strings.Join(missing, ", "))
+	}
+	if !strings.HasPrefix(c.URL, "https://") {
+		return fmt.Errorf("url doit commencer par https:// (exemple : https://192.0.2.10:8006)")
+	}
+	if !strings.Contains(c.TokenID, "!") {
+		return fmt.Errorf("token_id de la forme utilisateur@royaume!nom attendu (exemple : vmfactory@pve!lanceur)")
+	}
+	if c.VMIDMin < 100 || c.VMIDMax < c.VMIDMin {
+		return fmt.Errorf("plage vmid_min..vmid_max invalide (%d..%d) : exemple 8000..8999", c.VMIDMin, c.VMIDMax)
+	}
+	return nil
+}

@@ -6,4 +6,4 @@ Déposez ici le contenu des CD d'outils invités des deux hyperviseurs :
   vbox/     <- contenu de VBoxGuestAdditions.iso, doit contenir VBoxWindowsAdditions.exe et le dossier cert/
 
 Ils seront copiés dans C:\LabTools de chaque template Windows ; au premier démarrage, l'agent lab-init
-détecte l'hyperviseur et n'installe que les outils correspondants. Voir docs/WINDOWS.md.
+détecte l'hyperviseur et n'installe que les outils correspondants.

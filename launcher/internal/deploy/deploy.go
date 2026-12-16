@@ -89,8 +89,8 @@ func (e *Env) setOffline(v bool) { e.catMu.Lock(); e.offline = v; e.catMu.Unlock
 // Offline : le serveur ne répond pas, le lanceur travaille avec la dernière copie du catalogue.
 func (e *Env) Offline() bool { e.catMu.Lock(); defer e.catMu.Unlock(); return e.offline }
 
-// Copie locale du catalogue : sans serveur (réseau de l'établissement coupé ou saturé), le lanceur garde la liste des modèles
-// et peut créer des VM avec les images déjà présentes sur le PC (ou copiées depuis le PC d'un camarade).
+// Copie locale du catalogue : sans serveur (dossier d'images arrêté ou réseau coupé), le lanceur garde la liste des modèles
+// et peut créer des VM avec les images déjà présentes sur le PC (ou copiées depuis un autre PC).
 func LocalCatalogPath(dataDir string) string { return filepath.Join(dataDir, "catalog.json") }
 
 func (e *Env) SaveLocalCatalog(b []byte) {

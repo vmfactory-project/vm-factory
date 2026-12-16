@@ -28,6 +28,6 @@ path = "win-server-2025.iso"
 help = "Téléchargez l'ISO d'évaluation (ou votre ISO sous licence) et nommez-la isos/win-server-2025.iso"
 
 [build]
-image_index = "2"   # numéro de l'édition dans install.wim (voir docs/WINDOWS.md pour le vérifier)
+image_index = "2"   # numéro de l'édition dans install.wim (pour le vérifier : wiminfo <ISO monté>/sources/install.wim, paquet wimtools)
 product_key = "TVRH6-WHNXV-R9WG3-9XRFY-MY832"                                      # vide = évaluation ; sinon clé de votre licence
 windows_kind = "server"

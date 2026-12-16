@@ -1,4 +1,4 @@
-// Package plan transforme la demande de l'étudiant (LabRequest) en laboratoire
+// Package plan transforme la demande de l'utilisateur (LabRequest) en laboratoire
 // concret : réseaux, adresses IP statiques, cartes réseau de chaque VM et
 // fichiers du "CD de configuration" que l'agent de la VM lira au démarrage.
 package plan
@@ -85,7 +85,8 @@ func Resolve(cat model.Catalog, req model.LabRequest, fetch ScriptFetcher) (*Lab
 	if !reLabName.MatchString(req.Name) {
 		return nil, fmt.Errorf("nom de laboratoire invalide %q (lettres, chiffres, - et _, 24 max)", req.Name)
 	}
-	if req.Hypervisor != "virtualbox" && req.Hypervisor != "vmware" {
+	// proxmox : VM créées sur un serveur Proxmox VE (même plan réseau ; « nat » = pont vers la box, voir internal/pve)
+	if req.Hypervisor != "virtualbox" && req.Hypervisor != "vmware" && req.Hypervisor != "proxmox" {
 		return nil, fmt.Errorf("hyperviseur inconnu %q", req.Hypervisor)
 	}
 	if len(req.VMs) == 0 {
@@ -266,7 +267,7 @@ func Resolve(cat model.Catalog, req model.LabRequest, fetch ScriptFetcher) (*Lab
 	return lab, nil
 }
 
-// Réseau interne de l'hyperviseur (nom invisible pour l'élève). Ne plus le changer : des VM ajoutées plus tard
+// Réseau interne de l'hyperviseur (nom invisible pour l'utilisateur). Ne plus le changer : des VM ajoutées plus tard
 // seraient coupées du pfSense déjà installé dans le même environnement.
 // trunc15 : Windows ne garde que 15 caractères pour un nom NetBIOS (machine ou domaine).
 func trunc15(s string) string {
@@ -338,7 +339,7 @@ func buildConfig(cat model.Catalog, req model.LabRequest, lab *Lab, v *VM, prefi
 	}
 	login := ""
 	if (v.Tmpl.OS == "linux" || v.Tmpl.OS == "windows") && v.Tmpl.Role != "router" {
-		// compte choisi par l'étudiant, sinon compte par défaut du catalogue (labo / P@ssw0rd), sinon celui du template.
+		// compte choisi par l'utilisateur, sinon compte par défaut du catalogue (labo / P@ssw0rd), sinon celui du template.
 		// Linux : l'agent renomme le compte du template. Windows : le compte du template reçoit le mot de passe et la
 		// fonctionnalité automatique « default-account » crée ce compte (administrateur local).
 		if v.Tmpl.OS == "linux" {
@@ -439,7 +440,7 @@ func buildConfig(cat model.Catalog, req model.LabRequest, lab *Lab, v *VM, prefi
 		}
 		// Nouveau domaine : Windows refuse de créer le domaine si son nom NetBIOS est celui de la machine
 		// (VM « DomaineA » + domaine « domaineA.local » → NetBIOS DOMAINEA). La VM était créée mais restait en
-		// WORKGROUP, sans message pour l'élève : on le signale avant la création.
+		// WORKGROUP, sans message pour l'utilisateur : on le signale avant la création.
 		if f.ID == "ad-ds" {
 			nb := strings.TrimSpace(params["netbios"])
 			if nb == "" {

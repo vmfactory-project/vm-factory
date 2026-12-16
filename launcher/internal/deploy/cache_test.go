@@ -292,7 +292,7 @@ func TestImageVersionsAndRecreate(t *testing.T) {
 	if r := e.PruneCache(); len(r) != 0 {
 		t.Fatalf("l'ancienne version doit être gardée tant que la nouvelle n'est pas là : %v", r)
 	}
-	// l'élève garde sa version : rien n'est téléchargé
+	// l'utilisateur garde sa version : rien n'est téléchargé
 	if err := e.AddVMs(AddRequest{Hypervisor: "virtualbox", KeepCached: []string{"debian-cli"}, VMs: []model.VMRequest{{Name: "a", Template: "debian-cli"}}}); err != nil {
 		t.Fatal(err)
 	}

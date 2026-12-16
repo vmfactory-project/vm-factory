@@ -1,5 +1,5 @@
 // Package model décrit les données échangées entre le serveur (catalog.json)
-// et le lanceur étudiant, ainsi que le plan de laboratoire choisi par l'étudiant.
+// et le lanceur, ainsi que le plan de VM choisi par l'utilisateur.
 package model
 
 // ---------- Catalogue publié par le serveur ----------
@@ -136,9 +136,9 @@ type NetPlan struct {
 	PfSenseDNS []string `json:"pfsense_dns,omitempty"`
 }
 
-// ---------- Plan de laboratoire (choix de l'étudiant) ----------
+// ---------- Plan de laboratoire (choix de l'utilisateur) ----------
 
-// VMRequest : une VM demandée par l'étudiant.
+// VMRequest : une VM demandée par l'utilisateur.
 type VMRequest struct {
 	Name     string            `json:"name"`      // nom d'hôte
 	Template string            `json:"template"`  // id du template

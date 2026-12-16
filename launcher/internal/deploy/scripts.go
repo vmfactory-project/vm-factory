@@ -1,7 +1,7 @@
 package deploy
 
 // Ajout de logiciels dans une VM existante (partie « 4. Ajouter des logiciels » du lanceur).
-// Les scripts sont publiés par l'enseignant dans le dossier scripts/ du serveur (catalogue : id, version, empreinte).
+// Les scripts sont publiés dans le dossier scripts/ du dossier d'images (catalogue : id, version, empreinte).
 // Le lanceur les télécharge (copie gardée sur le PC), les copie dans la VM allumée par ses outils invités, les lance
 // en administrateur (Linux : sudo ; Windows : compte Administrateur intégré), suit leur journal et retient la version
 // installée dans l'état de la VM, pour proposer ensuite les mises à jour.
@@ -271,7 +271,7 @@ func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + 
 var utf8BOMBytes = []byte{0xEF, 0xBB, 0xBF}
 
 // scriptPayload : fichiers à copier dans la VM, commande à lancer et journal du script dans la VM.
-// Le script de l'enseignant reçoit ses paramètres dans des variables VMF_P_<CLÉ> ; une enveloppe générée le lance en
+// Le script reçoit ses paramètres dans des variables VMF_P_<CLÉ> ; une enveloppe générée le lance en
 // administrateur, écrit tout dans un journal et termine par « VMF-EXIT:<code> », que le lanceur lit.
 func scriptPayload(osName string, sc model.Script, body []byte, params map[string]string, password string) (map[string][]byte, string, []string, string) {
 	keys := make([]string, 0, len(params))
@@ -320,7 +320,7 @@ func scriptPayload(osName string, sc model.Script, body []byte, params map[strin
 		"  [ \"$i\" = 1 ] && echo \"La VM termine sa configuration (installation en cours) : attente…\" | tee -a \"$log\"; sleep 5; done\n")
 	// Autres installations en cours : au premier démarrage d'une VM neuve, les mises à jour automatiques de Debian
 	// (apt-daily, en retard depuis la fabrication de l'image) lancent apt-get quelques minutes (dnf makecache sous
-	// AlmaLinux) ; un apt-get de l'élève peut aussi tourner. On attend qu'ils aient fini (15 min au plus), puis apt attend
+	// AlmaLinux) ; un apt-get de l'utilisateur peut aussi tourner. On attend qu'ils aient fini (15 min au plus), puis apt attend
 	// encore le verrou au lieu d'échouer (réglage posé seulement là où apt existe).
 	w.WriteString("for i in $(seq 1 180); do pgrep -x 'apt|apt-get|dpkg|unattended-upgr|aptitude|dnf|dnf-3|dnf5' >/dev/null || break\n" +
 		"  [ \"$i\" = 1 ] && echo \"Une autre installation est en cours dans la VM (mises à jour automatiques de Debian) : attente de sa fin…\" | tee -a \"$log\"; sleep 5; done\n")

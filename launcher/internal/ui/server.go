@@ -327,7 +327,7 @@ func (s *Server) vmStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.Env.Mon.All())
 }
 
-// openCache : bouton « Ouvrir le dossier » (partager les images entre élèves si le réseau est saturé).
+// openCache : bouton « Ouvrir le dossier » (copier les images sur un autre PC).
 func (s *Server) openCache(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" || s.OpenFolder == nil {
 		fail(w, 400, fmt.Errorf("ouverture du dossier impossible ici"))

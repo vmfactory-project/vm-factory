@@ -1,7 +1,7 @@
 ﻿# lab-init.ps1 : agent de première configuration d'une VM Windows (PowerShell 5.1).
 #
 # Lancé à CHAQUE démarrage par une tâche planifiée (compte SYSTEM, voir install-agent.ps1).
-# Le lanceur étudiant attache un CD nommé LABCFG contenant lab.json et feature-<id>.ps1.
+# Le lanceur attache un CD nommé LABCFG contenant lab.json et feature-<id>.ps1.
 #
 # Déroulement (reprend automatiquement après chaque redémarrage) :
 #   1. attendre la fin de l'OOBE (après sysprep)

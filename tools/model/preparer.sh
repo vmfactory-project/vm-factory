@@ -5,20 +5,26 @@
 # Dans le clone, CD d'outils inséré (MODELTOOLS) :
 #   sudo bash <dossier du CD>/preparer.sh            vérifie, installe l'agent, nettoie, puis éteint la VM
 #   sudo bash <dossier du CD>/preparer.sh --verifier seulement les vérifications (ne modifie rien)
+#   sudo bash <dossier du CD>/preparer.sh --proxmox  image destinée à Proxmox VE (VM maîtresse créée dans Proxmox) :
+#                                                    agent invité QEMU exigé (installé s'il manque), outils
+#                                                    VirtualBox facultatifs
 #
-# Prérequis (procédure enseignant, « Ajouter un autre Linux ») : démarrage BIOS, disque SATA, partition / en dernier
-# sans LVM, NetworkManager, compte de connexion (labo par défaut), outils invités VirtualBox et VMware.
+# Prérequis : démarrage BIOS, disque SATA, partition / en dernier
+# sans LVM, NetworkManager, compte de connexion (« user » par défaut), outils invités VirtualBox et VMware.
 set -u
 DIR=$(cd "$(dirname "$0")" && pwd)
 CHECK_ONLY=0
-ACCOUNT=labo
+PROXMOX=0
+ACCOUNT=""
 for a in "$@"; do
   case "$a" in
     --verifier) CHECK_ONLY=1 ;;
+    --proxmox)  PROXMOX=1 ;;
     --compte=*) ACCOUNT=${a#--compte=} ;;
-    *) echo "Option inconnue : $a (options : --verifier, --compte=<nom>)"; exit 2 ;;
+    *) echo "Option inconnue : $a (options : --verifier, --proxmox, --compte=<nom>)"; exit 2 ;;
   esac
 done
+[ -n "$ACCOUNT" ] || ACCOUNT=user   # VM Factory 2.0 (grand public) : « user » par défaut, en local comme sur Proxmox
 
 ERR=0
 ok()   { printf '  [OK]     %s\n' "$*"; }
@@ -67,8 +73,17 @@ if [ "$fs" = xfs ] && ! have xfs_growfs; then bad "xfs_growfs absent (paquet xfs
 
 if have VBoxService || [ -e /usr/sbin/VBoxService ] || [ -e /opt/VBoxGuestAdditions-*/sbin/VBoxService ] 2>/dev/null; then
   ok "outils invités VirtualBox"
+elif [ "$PROXMOX" = 1 ]; then
+  warn "outils invités VirtualBox absents (sans objet pour une image Proxmox)"
 else
   bad "outils invités VirtualBox absents : sans eux, la partie 4 du lanceur (logiciels) ne marche pas sous VirtualBox"
+fi
+# Proxmox : l'agent invité QEMU donne l'adresse IP de la VM au lanceur et servira à la partie 4
+if [ "$PROXMOX" = 1 ]; then
+  have_qga() { have qemu-ga || [ -x /usr/sbin/qemu-ga ] || [ -x /usr/bin/qemu-ga ]; }
+  if ! have_qga && [ "$CHECK_ONLY" = 0 ]; then install_pkg qemu-guest-agent; fi
+  if have_qga; then ok "agent invité QEMU (qemu-guest-agent)"
+  else bad "qemu-guest-agent absent : installez le paquet qemu-guest-agent (la VM a-t-elle Internet ?)"; fi
 fi
 if have vmtoolsd; then ok "outils invités VMware (open-vm-tools)"; else warn "open-vm-tools absent : copier-coller et partie 4 indisponibles sous VMware (paquet open-vm-tools)"; fi
 if systemctl is-enabled sshd >/dev/null 2>&1 || systemctl is-enabled ssh >/dev/null 2>&1; then ok "serveur SSH activé"; else warn "serveur SSH non activé (connexion SSH aux VM impossible)"; fi
@@ -89,6 +104,9 @@ install -m 0644 "$DIR/lab-init-early.service" "$DIR/lab-init-late.service" /etc/
 have restorecon && restorecon -F /usr/local/sbin/lab-init /etc/systemd/system/lab-init-early.service /etc/systemd/system/lab-init-late.service
 systemctl daemon-reload
 systemctl enable lab-init-early.service lab-init-late.service >/dev/null 2>&1 && ok "agent installé et activé" || { bad "activation de l'agent impossible"; exit 1; }
+# Proxmox : service de l'agent invité QEMU (sous Debian, il démarre seul quand Proxmox branche son port virtio ;
+# « enable » peut répondre « static » : ce n'est pas une erreur)
+if [ "$PROXMOX" = 1 ]; then systemctl enable qemu-guest-agent >/dev/null 2>&1 || true; fi
 # SELinux (AlmaLinux…) : les outils invités VirtualBox, installés dans /opt, n'ont pas les bonnes étiquettes, et leur
 # service (unconfined_service_t) n'a pas le droit de lancer une commande sous le compte de la VM (unconfined_t) ; la
 # vérification du mot de passe (unix_chkpwd) est alors lancée dans ce même contexte, refusé aussi. Sans ces deux règles,
@@ -103,7 +121,7 @@ if have semodule && [ -e /sys/fs/selinux/enforce ]; then
   rm -f /tmp/vmf-vboxservice.cil
   systemctl restart vboxadd-service >/dev/null 2>&1 || true
 fi
-# Dépôts AlmaLinux : la liste des miroirs donne surtout des miroirs en http, que le réseau de l'établissement intercepte (dnf :
+# Dépôts AlmaLinux : la liste des miroirs donne surtout des miroirs en http, que certains réseaux interceptent (dnf :
 # « repomd.xml parser error ») ; on passe par le dépôt principal en https (ligne baseurl fournie en commentaire).
 for f in /etc/yum.repos.d/almalinux*.repo; do
   [ -f "$f" ] && grep -q '^mirrorlist=' "$f" && grep -q '^# *baseurl=https://repo.almalinux.org/' "$f" || continue
@@ -114,7 +132,7 @@ done
 if systemctl is-enabled mcelog.service >/dev/null 2>&1; then
   systemctl disable mcelog.service >/dev/null 2>&1 && ok "mcelog désactivé (sans objet dans une VM)"
 fi
-printf 'family=%s\nprepared=%s\n' "$FAMILY" "$(date '+%F %T')" > /etc/vmfactory-image
+printf 'family=%s\nprepared=%s\nproxmox=%s\n' "$FAMILY" "$(date '+%F %T')" "$PROXMOX" > /etc/vmfactory-image
 
 echo
 echo "3. Nettoyage (identité de la machine, journaux, historique)"
@@ -145,6 +163,6 @@ echo "    family = \"$FAMILY\""
 echo "    user = \"$ACCOUNT\""
 echo "    [hw] disk_gb = $size ; vbox_ostype = \"$VBOX\" ; vmware_guestos = \"$VMW\""
 echo
-echo "Arrêt de la VM dans 30 secondes (Ctrl+C pour annuler). NE PLUS LA DÉMARRER : elle se configurerait comme une VM d'élève."
+echo "Arrêt de la VM dans 30 secondes (Ctrl+C pour annuler). NE PLUS LA DÉMARRER : elle se configurerait comme une VM créée par VM Factory."
 sleep 30
 poweroff

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vmfactory : outil du professeur pour fabriquer et publier les templates de VM.
+"""vmfactory : outil pour fabriquer et publier les images (templates) de VM.
 
     vmfactory check                 vérifie que la machine de build est prête
     vmfactory list                  templates, builds locaux, versions publiées
@@ -167,7 +167,7 @@ def packer_setup(args, out: Path):
     t = load_template(args.id)
     if t["builder"] == "manuel":
         die(f"{args.id} est un modèle installé à la main : pas de fabrication automatique. Publiez son disque avec "
-            f"« ./tools/vmfactory publish {args.id} --disk <fichier> » (procédure enseignant, « Ajouter un autre Linux »).")
+            f"« ./tools/vmfactory publish {args.id} --disk <fichier> » (modèle préparé avec tools/model/preparer.sh).")
     accel = "tcg" if getattr(args, "tcg", False) or not Path("/dev/kvm").exists() else "kvm"
     iso_url, iso_sum = resolve_iso(t)
     builder = ROOT / "builders" / t["builder"]
@@ -406,12 +406,6 @@ def build_catalog(cfg):
         (sout / sc["id"]).mkdir(parents=True, exist_ok=True)
         for os_name in sc["files"]:
             shutil.copy2(d / OS_SCRIPT[os_name], sout / sc["id"] / OS_SCRIPT[os_name])
-    # Guide de l'étudiant (PDF) proposé en téléchargement sur la page d'accueil.
-    # Seul ce guide est publié : la procédure enseignant reste hors du site (détails du serveur).
-    guide = ROOT / "docs" / "pdf" / "Guide-etudiant-VM-Factory.pdf"
-    if guide.exists():
-        (www / "docs").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(guide, www / "docs" / guide.name)
     launcher = {}
     vfile = www / "launcher" / "version.json"
     if vfile.exists():
@@ -512,12 +506,12 @@ def cmd_new_script(args):
     print(f"créé : {d} — complétez les fichiers, puis : ./tools/vmfactory catalog")
 
 
-MANUAL_TEMPLATE = """# Modèle Linux installé à la main (VM maîtresse + preparer.sh). Procédure enseignant : « Ajouter un autre Linux ».
+MANUAL_TEMPLATE = """# Modèle Linux installé à la main (VM maîtresse + preparer.sh). Prérequis : en tête de tools/model/preparer.sh.
 id = "{id}"
 name = "{id} (à renommer)"
 name_en = "{id} (to rename)"
-description = "Décrire le système en une phrase (affichée aux élèves)."
-description_en = "Describe the system in one sentence (shown to students)."
+description = "Décrire le système en une phrase (affichée dans le lanceur)."
+description_en = "Describe the system in one sentence (shown in the launcher)."
 os = "linux"
 role = "endpoint"
 # Famille : celle affichée par preparer.sh à la fin (« debian », « ubuntu », « redhat »…). Les logiciels de la partie 4
@@ -525,7 +519,7 @@ role = "endpoint"
 family = "debian"
 # Installé à la main : pas de fabrication automatique (« vmfactory build » ne s'applique pas).
 builder = "manuel"
-# Compte créé à l'installation de la VM maîtresse (le lanceur le renomme si l'élève en choisit un autre)
+# Compte créé à l'installation de la VM maîtresse (le lanceur le renomme si l'utilisateur en choisit un autre)
 user = "labo"
 password = "P@ssw0rd"
 notes = "Connexion : labo / P@ssw0rd (sudo demande ce mot de passe). Clavier AZERTY."

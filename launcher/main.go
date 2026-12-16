@@ -1,5 +1,5 @@
-// vmfactory-launcher : télécharge des templates de VM depuis le serveur de l'établissement
-// et fabrique un laboratoire complet dans VirtualBox ou VMware.
+// vmfactory-launcher : télécharge les images de VM depuis votre dossier d'images (servi en HTTP, en local)
+// et crée les VM dans VirtualBox ou VMware.
 package main
 
 import (
@@ -24,15 +24,16 @@ import (
 	"vmfactory/launcher/internal/ui"
 )
 
-// Renseigné à la compilation : go build -ldflags "-X main.defaultServer=https://vmfactory.labo.internal"
-var defaultServer = "https://vmfactory.labo.internal"
+// Renseigné à la compilation par tools/build-launcher.sh (url de config/vmfactory.toml) ; sinon le dossier d'images
+// servi sur ce PC : cd server/www && python3 -m http.server 8080 --bind 127.0.0.1
+var defaultServer = "http://127.0.0.1:8080"
 
 // Version du lanceur, renseignée à la compilation par tools/build-launcher.sh (-X main.launcherVersion=AAAAMMJJ.HHMM).
 // « dev » = compilé à la main : jamais signalé comme dépassé.
 var launcherVersion = "dev"
 
 // guiMode : console cachée (Windows, double-clic). Le journal va alors dans launcher.log (dossier de données),
-// les erreurs de démarrage dans une boîte de message, et l'élève quitte le lanceur par le bouton « Quitter ».
+// les erreurs de démarrage dans une boîte de message, et l'utilisateur quitte le lanceur par le bouton « Quitter ».
 var guiMode = ""
 
 func dataDir() string {
@@ -80,8 +81,8 @@ func openFolder(dir string) error {
 }
 
 func main() {
-	server := flag.String("server", defaultServer, "URL du serveur de templates")
-	caFile := flag.String("ca", "", "certificat racine (remplace celui embarqué)")
+	server := flag.String("server", defaultServer, "adresse du dossier d'images (ex. http://127.0.0.1:8080)")
+	caFile := flag.String("ca", "", "certificat racine à ajouter (dossier d'images en HTTPS signé par une autorité privée)")
 	dry := flag.Bool("dry-run", false, "affiche les commandes hyperviseur sans les exécuter")
 	insecure := flag.Bool("insecure", false, "NE PAS VÉRIFIER le certificat (tests uniquement)")
 	noBrowser := flag.Bool("no-browser", false, "n'ouvre pas le navigateur")
@@ -121,7 +122,7 @@ func main() {
 	var cat model.Catalog
 	if err := client.JSON("catalog.json", &cat); err != nil {
 		// Serveur injoignable : dernière copie du catalogue. Les VM restent créables avec les images déjà
-		// présentes sur le PC (ou copiées depuis celui d'un camarade) : leur SHA256 est vérifié avant usage.
+		// présentes sur le PC (ou copiées depuis un autre PC) : leur SHA256 est vérifié avant usage.
 		found := false
 		for _, p := range deploy.OfflineCatalogPaths(dataDir()) {
 			if b, lerr := os.ReadFile(p); lerr == nil && json.Unmarshal(b, &cat) == nil && len(cat.Templates) > 0 {
@@ -131,7 +132,8 @@ func main() {
 		}
 		if !found {
 			die(fmt.Errorf("impossible de lire le catalogue sur %s : %w\n\n"+
-				"Êtes-vous sur le réseau de l'établissement ? Le serveur est-il démarré ?\n"+
+				"Le dossier d'images est-il servi ? Sur ce PC : cd server/www && python3 -m http.server 8080 --bind 127.0.0.1\n"+
+				"Autre adresse : relancez avec l'option -server (ex. -server http://192.0.2.10:8080).\n"+
 				"Sans réseau : copiez le dossier « cache » d'un PC qui a déjà utilisé VM Factory dans\n  %s\n"+
 				"(il contient les images, le catalogue et les scripts), puis relancez", *server, err, dataDir()))
 		}

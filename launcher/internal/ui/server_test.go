@@ -99,7 +99,7 @@ func TestOfflineAndOpenFolder(t *testing.T) {
 	if _, err := os.Stat(deploy.LocalCatalogPath(dir)); err != nil {
 		t.Fatal("copie locale du catalogue non écrite")
 	}
-	// une image copiée depuis le PC d'un camarade apparaît dans la liste
+	// une image copiée depuis un autre PC apparaît dans la liste
 	os.MkdirAll(filepath.Join(dir, "cache", "win-11", "v2"), 0o755)
 	os.WriteFile(filepath.Join(dir, "cache", "win-11", "v2", "disk.vmdk"), []byte("x"), 0o644)
 	env.Net = downNet{}

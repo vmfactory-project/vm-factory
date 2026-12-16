@@ -28,7 +28,7 @@ func (e ExecRunner) Run(name string, args ...string) (string, error) {
 		e.Log("$ " + quoteCmd(name, args))
 	}
 	// La sortie va dans un fichier temporaire et non dans un « tube » : sous Windows, « vmrun start » lance
-	// VMware Workstation, qui hérite de la sortie. Avec un tube, on attendrait que l'étudiant ferme VMware.
+	// VMware Workstation, qui hérite de la sortie. Avec un tube, on attendrait que l'utilisateur ferme VMware.
 	cmd := exec.Command(name, args...)
 	f, ferr := os.CreateTemp("", "vmfactory-cmd-*.log")
 	if ferr == nil {
@@ -255,7 +255,7 @@ type VMSpec struct {
 	SerialLog string `json:",omitempty"`
 	// Agent : version de l'agent de l'image (pfSense 2 = modifications ponctuelles possibles après la création).
 	Agent int `json:",omitempty"`
-	// Adopted : VM créée hors de VM Factory puis « adoptée » par l'élève. Ses fichiers ne sont pas rangés par VM Factory :
+	// Adopted : VM créée hors de VM Factory puis « adoptée » par l'utilisateur. Ses fichiers ne sont pas rangés par VM Factory :
 	// seul l'hyperviseur les supprime (jamais de nettoyage de dossier), et son disque n'est pas agrandi.
 	Adopted bool `json:",omitempty"`
 	// ID : identifiant de la VM dans l'hyperviseur (UUID VirtualBox), connu après la création ; suit les renommages.

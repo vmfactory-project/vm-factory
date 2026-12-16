@@ -4,7 +4,7 @@
 # ⚠ C'est le builder le plus fragile : il dépend des écrans de l'installeur pfSense et de leur durée.
 #   Si une étape se décale : lancez « vmfactory build pfsense --gui », regardez où la saisie se perd,
 #   puis ajustez boot_wait_s / install_wait_s ou les touches de boot_command ci-dessous.
-#   Plan B (voir docs/PFSENSE.md) : installer à la main et importer le disque avec « vmfactory publish --disk ».
+#   Si l'installation automatique échoue : installer à la main et importer le disque avec « vmfactory publish --disk ».
 
 packer {
   required_plugins {

@@ -3,7 +3,7 @@ package hv
 // Exécution de commandes dans une VM allumée, par les outils invités de l'hyperviseur (Guest Additions de VirtualBox,
 // VMware Tools / open-vm-tools). Sert à la partie « Ajouter des logiciels » du lanceur : copier un script dans la VM,
 // le lancer avec un compte de la VM, récupérer son journal. Fonctionne aussi pour les VM adoptées, si leurs outils
-// invités sont installés et que l'élève donne un compte.
+// invités sont installés et que l'utilisateur donne un compte.
 
 import (
 	"bufio"
@@ -222,7 +222,7 @@ func guestBase(p string) string {
 	return p
 }
 
-// guestErr : messages des outils invités traduits en conseils compréhensibles par un élève.
+// guestErr : messages des outils invités traduits en conseils compréhensibles par un utilisateur.
 func guestErr(err error) error {
 	if err == nil {
 		return nil

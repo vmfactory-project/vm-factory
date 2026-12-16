@@ -200,7 +200,7 @@ func vboxGraphics(os string) (ctrl string, vram string) {
 	return "vboxvga", "16"
 }
 
-// ref : identifiant à passer à VBoxManage. L'UUID de la VM quand il est connu : il ne change pas si l'élève
+// ref : identifiant à passer à VBoxManage. L'UUID de la VM quand il est connu : il ne change pas si l'utilisateur
 // renomme la VM dans VirtualBox (sinon, VM Factory la croirait supprimée).
 func (v *VBox) ref(s VMSpec) string {
 	if s.ID != "" {
@@ -218,7 +218,7 @@ func (v *VBox) IDOf(s VMSpec) string {
 	return infoValue(out, "UUID")
 }
 
-// CurrentName : nom actuel de la VM dans VirtualBox (l'élève a pu la renommer).
+// CurrentName : nom actuel de la VM dans VirtualBox (l'utilisateur a pu la renommer).
 func (v *VBox) CurrentName(s VMSpec) string {
 	out, err := runQuiet(v.R, v.Bin, "showvminfo", v.ref(s), "--machinereadable")
 	if err != nil {

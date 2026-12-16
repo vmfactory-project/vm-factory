@@ -15,7 +15,7 @@ var (
 )
 
 // showError affiche une boîte de message Windows : la console étant cachée, c'est le seul moyen
-// de montrer une erreur de démarrage à l'élève.
+// de montrer une erreur de démarrage à l'utilisateur.
 func showError(title, msg string) {
 	t, _ := syscall.UTF16PtrFromString(title)
 	m, _ := syscall.UTF16PtrFromString(msg)

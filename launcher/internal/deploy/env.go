@@ -33,7 +33,7 @@ type AddRequest struct {
 	VMs        []model.VMRequest `json:"vms"`
 	Subnets    []model.Subnet    `json:"subnets,omitempty"` // plan d'adressage : pris en compte à l'installation de pfSense
 	AdminPass  string            `json:"admin_password,omitempty"`
-	// KeepCached : modèles pour lesquels l'élève garde la version déjà sur son PC au lieu de télécharger la nouvelle
+	// KeepCached : modèles pour lesquels l'utilisateur garde la version déjà sur son PC au lieu de télécharger la nouvelle
 	// (réseau saturé). Hors ligne, c'est automatique.
 	KeepCached []string `json:"keep_cached,omitempty"`
 	// Recreate : remplacer cette VM par une nouvelle, avec la dernière version de son image et les mêmes réglages
@@ -105,7 +105,7 @@ func (e *Env) AddVMs(ar AddRequest) error {
 		// noms de réseaux lisibles pour un environnement neuf ; un environnement existant garde les siens
 		ShortNets: cur.Request.ShortNets || (len(cur.Specs) == 0 && cur.Router == "")}
 	if cur.Router == "" && len(ar.Subnets) > 0 {
-		req.Subnets = ar.Subnets // installation de pfSense : plan d'adressage choisi par l'étudiant
+		req.Subnets = ar.Subnets // installation de pfSense : plan d'adressage choisi par l'utilisateur
 	}
 	for _, v := range cur.Request.VMs {
 		req.Reserved = append(req.Reserved, model.Reservation{Name: v.Name, Subnet: v.Subnet, IP: v.IP})
@@ -125,7 +125,7 @@ func (e *Env) AddVMs(ar AddRequest) error {
 	if err := checkMemory(memMB, map[bool]string{true: "cette VM demande", false: "ces VM demandent"}[len(lab.VMs) == 1]); err != nil {
 		return err
 	}
-	// Version de l'image : la dernière, sauf si l'élève garde celle de son PC (ou si le serveur est injoignable)
+	// Version de l'image : la dernière, sauf si l'utilisateur garde celle de son PC (ou si le serveur est injoignable)
 	keep := map[string]bool{}
 	for _, id := range ar.KeepCached {
 		keep[id] = true
@@ -139,7 +139,7 @@ func (e *Env) AddVMs(ar AddRequest) error {
 			v.Tmpl.Version = vs[0]
 			v.Tmpl.Disk.SHA256 = "" // déjà vérifiée lors de son téléchargement
 		} else if e.Offline() {
-			return fmt.Errorf("serveur injoignable et aucune image « %s » sur ce PC : récupérez-la sur le PC d'un camarade (« Partager une image »), ou attendez le retour du serveur", v.Tmpl.Name)
+			return fmt.Errorf("serveur injoignable et aucune image « %s » sur ce PC : copiez-la depuis un autre PC (« Copier une image sur un autre PC »), ou attendez que le dossier d'images soit de nouveau servi", v.Tmpl.Name)
 		}
 	}
 	if err := e.downloadTemplates(lab.VMs); err != nil {
@@ -210,7 +210,7 @@ func (e *Env) AddVMs(ar AddRequest) error {
 			createErr = fmt.Errorf("création de %s : %w (supprimez-la depuis la liste, puis recréez-la)", v.Name, err)
 			break
 		}
-		if d, ok := drv.(interface{ IDOf(hv.VMSpec) string }); ok { // UUID : la VM reste reconnue si l'élève la renomme
+		if d, ok := drv.(interface{ IDOf(hv.VMSpec) string }); ok { // UUID : la VM reste reconnue si l'utilisateur la renomme
 			if id := d.IDOf(spec); id != "" {
 				spec.ID = id
 				e.setSpecID(ar.Hypervisor, spec.Name, id)
@@ -534,7 +534,7 @@ func (e *Env) noteMissing(drv hv.Driver, hypervisor, vmName string, spec hv.VMSp
 	}
 	e.logf("%s a été supprimée en dehors de VM Factory : retirée de la liste", vmName)
 	// Par prudence, ses fichiers ne sont effacés que si l'hyperviseur ne connaît plus son disque
-	// (VM renommée ou déplacée par l'élève, VirtualBox qui ne répond pas : on ne touche à rien).
+	// (VM renommée ou déplacée par l'utilisateur, VirtualBox qui ne répond pas : on ne touche à rien).
 	if d, ok := drv.(interface{ DiskInUse(hv.VMSpec) bool }); !spec.Adopted && spec.Dir != "" && (!ok || !d.DiskInUse(spec)) {
 		_ = os.RemoveAll(spec.Dir)
 		_ = os.Remove(spec.ConfigISO)
@@ -744,7 +744,7 @@ func (e *Env) OldLabs() []string {
 }
 
 // ---------- VM créées hors de VM Factory : pilotage simple et adoption ----------
-// Jamais de suppression ni de modification d'une VM qui n'a pas été adoptée par l'élève.
+// Jamais de suppression ni de modification d'une VM qui n'a pas été adoptée par l'utilisateur.
 
 type otherDriver interface {
 	Others(map[string]bool) []hv.OtherVM
@@ -790,7 +790,7 @@ func (e *Env) OtherAction(hypervisor, id, action string) error {
 	return fmt.Errorf("action non autorisée sur une VM hors VM Factory : %q", action)
 }
 
-// AdoptRequest : l'élève indique le réseau de la VM (nat, bridge ou réseau pfSense) et, s'il la connaît, son adresse.
+// AdoptRequest : l'utilisateur indique le réseau de la VM (nat, bridge ou réseau pfSense) et, s'il la connaît, son adresse.
 type AdoptRequest struct {
 	Hypervisor string `json:"hypervisor"`
 	ID         string `json:"id"`

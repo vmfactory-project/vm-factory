@@ -1,7 +1,7 @@
 #!/bin/bash
 # lab-init : agent de première configuration d'une VM Linux.
 #
-# Le lanceur étudiant attache un CD virtuel nommé LABCFG contenant :
+# Le lanceur attache un CD virtuel nommé LABCFG contenant :
 #   lab.env                  -> nom d'hôte, IP, mot de passe, liste de fonctionnalités…
 #   feature-<id>.sh          -> scripts des fonctionnalités demandées (dhcp-server, dns-server…)
 # Deux phases (deux unités systemd) :
@@ -89,7 +89,7 @@ write_nm() {
     if [ "$LAB_NET_MODE" = "static" ]; then
       printf '[ipv4]\nmethod=manual\naddress1=%s/%s,%s\n' "$LAB_IP" "$LAB_PREFIX" "$LAB_GATEWAY"
       [ -n "${LAB_DNS:-}" ] && printf 'dns=%s;\n' "$(echo $LAB_DNS | tr ' ' ';')"
-      printf 'dns-search=labo.internal;\n'
+      printf 'dns-search=%s;\n' "${LAB_DOMAIN:-labo.internal}"
     else
       printf '[ipv4]\nmethod=auto\n'
     fi
@@ -124,13 +124,24 @@ early() {
   fi
 }
 
-# Renomme le compte du template (LAB_USER, ex. student) en LAB_LOGIN_USER (ex. labo) : même UID, même
+# Renomme le compte du modèle (LAB_USER, ex. user) en LAB_LOGIN_USER (ex. alex) : même UID, même
 # dossier personnel (déplacé), mêmes droits sudo, ouverture de session automatique conservée (version graphique).
 rename_user() {
   local old="${LAB_USER:-}" new="${LAB_LOGIN_USER:-}"
-  [ -n "$new" ] && [ -n "$old" ] && [ "$new" != "$old" ] || return 0
-  id "$new" >/dev/null 2>&1 && return 0                                   # déjà fait
-  id "$old" >/dev/null 2>&1 || { log "Compte $old absent : renommage en $new impossible"; return 0; }
+  [ -n "$new" ] && [ -n "$old" ] || return 0
+  id "$new" >/dev/null 2>&1 && return 0                                   # déjà fait (ou même nom)
+  if ! id "$old" >/dev/null 2>&1; then
+    # Compte annoncé absent (modèle préparé avec un autre nom) : le seul compte de connexion ordinaire de la VM
+    local only
+    only=$(awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ {print $1}' $ETC/passwd)
+    if [ -n "$only" ] && [ "$(printf '%s\n' "$only" | wc -l)" = 1 ]; then
+      log "Compte $old absent : le compte du modèle est $only"
+      old=$only
+    else
+      log "Compte $old absent : renommage en $new impossible"; return 0
+    fi
+  fi
+  [ "$new" != "$old" ] || return 0
   if usermod -l "$new" -d "/home/$new" -m -c "$new" "$old" >>"$LOG" 2>&1; then
     getent group "$old" >/dev/null && groupmod -n "$new" "$old" >>"$LOG" 2>&1
     [ -f "$ETC/sudoers.d/90-lab" ] && sed -i "s/^$old /$new /" "$ETC/sudoers.d/90-lab"
@@ -149,7 +160,7 @@ apply_base() {
   echo "$LAB_HOSTNAME" > $ETC/hostname
   hostname "$LAB_HOSTNAME"
   sed -i '/^127\.0\.1\.1/d' $ETC/hosts
-  echo "127.0.1.1 $LAB_HOSTNAME.${LAB_F_AD_JOIN_DOMAIN:-labo.internal} $LAB_HOSTNAME" >> $ETC/hosts   # hostname -f : nom complet
+  echo "127.0.1.1 $LAB_HOSTNAME.${LAB_F_AD_JOIN_DOMAIN:-${LAB_DOMAIN:-labo.internal}} $LAB_HOSTNAME" >> $ETC/hosts   # hostname -f : nom complet
   relabel $ETC/hostname $ETC/hosts
   # Compte de connexion choisi dans le lanceur (le compte du template est renommé), puis son mot de passe
   rename_user
@@ -174,7 +185,7 @@ iface eth0 inet static
 NET
     : > $ETC/resolv.conf
     for d in $LAB_DNS; do echo "nameserver $d" >> $ETC/resolv.conf; done
-    echo "search labo.internal" >> $ETC/resolv.conf
+    echo "search ${LAB_DOMAIN:-labo.internal}" >> $ETC/resolv.conf
   else
     log "IP automatique (DHCP)"
     mkdir -p "$ETC/network"

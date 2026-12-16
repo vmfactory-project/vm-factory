@@ -147,7 +147,7 @@
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
       <div><b class="brandname"><span class="vm">VM</span> Factory</b><small>Machines virtuelles pour les TPs</small><small id="vertxt" class="notr" style="opacity:.75"></small></div>
     </div>
-    <!-- Auteurs du projet (signature autorisée par l'enseignant) -->
+    <!-- Auteurs du projet -->
     <div class="credit notr"><span id="creditby">Réalisé par</span> <a href="https://julien-chatillon.com" target="_blank" rel="noopener">Julien CHATILLON</a> <span id="creditand">et</span> <a href="https://francois-ferment.fr" target="_blank" rel="noopener">François FERMENT</a></div>
     <div class="srv">
       <button class="themebtn langbtn notr" id="lang" type="button"></button>
@@ -195,7 +195,7 @@
 
   <section class="card" id="sw" aria-labelledby="h-sw">
     <h2 id="h-sw">4. Ajouter des logiciels</h2>
-    <p class="small mute" style="margin:0 0 12px">Installe un logiciel dans une VM déjà créée ou adoptée, allumée. La liste est tenue à jour par votre enseignant sur le serveur.</p>
+    <p class="small mute" style="margin:0 0 12px">Installe un logiciel dans une VM déjà créée ou adoptée, allumée. La liste vient du catalogue publié (tools/vmfactory catalog).</p>
     <div id="swform"></div>
     <div id="swjob" class="stack" hidden><pre id="swlog"></pre><div id="swresult"></div></div>
   </section>
@@ -265,7 +265,7 @@ const DICT = {
   "Réseau de l'interface web de pfSense : toujours installé": "Network of the pfSense web interface: always installed",
   "Décochez un réseau pour ne pas l'installer (pfSense aura une carte de moins). La passerelle (adresse de pfSense) se remplit seule avec la première adresse du réseau (.1) ; vous pouvez la changer. Le DHCP se règle dans les deux autres onglets (facultatif).": "Untick a network so it is not installed (pfSense gets one network card fewer). The gateway (pfSense's address) fills in with the network's first address (.1); you can change it. DHCP is set in the other two tabs (optional).", "Logiciel": "Software", "Installer": "Install", "Réinstaller": "Reinstall", "Réparer": "Repair", "* champ obligatoire": "* required field", "Ne plus gérer": "Stop managing", "Ne plus gérer…": "Stop managing…", "Retirer la VM de VM Factory sans la supprimer": "Remove the VM from VM Factory without deleting it", "Retrait…": "Removing…", "La VM est retirée de VM Factory, sans être modifiée ni supprimée : ses fichiers, son disque et ses réglages restent dans l'hyperviseur.": "The VM is removed from VM Factory without being changed or deleted: its files, disk and settings stay in the hypervisor.", "Elle réapparaît dans « Autres VM » ; vous pourrez l'adopter de nouveau plus tard.": "It reappears under “Other VMs”; you can adopt it again later.", "Choisir": "Choose", "La VM termine sa configuration (installation en cours) : attente…": "The VM is finishing its configuration (installation in progress): waiting…", "Une autre installation est en cours dans la VM (mises à jour automatiques de Debian) : attente de sa fin…": "Another installation is running in the VM (Debian automatic updates): waiting for it to finish…", "Relance le script : répare l'installation sans effacer les données": "Runs the script again: repairs the installation without erasing data", "Mettre à jour": "Update",
   "Installation en cours…": "Installing…", "Aucun logiciel publié sur le serveur pour l'instant.": "No software published on the server yet.",
-  "Installe un logiciel dans une VM déjà créée ou adoptée, allumée. La liste est tenue à jour par votre enseignant sur le serveur.": "Installs software in a VM that is already created or adopted, and running. The list is kept up to date by your teacher on the server.",
+  "Installe un logiciel dans une VM déjà créée ou adoptée, allumée. La liste vient du catalogue publié (tools/vmfactory catalog).": "Installs software in a VM that is already created or adopted, and running. The list comes from the published catalog (tools/vmfactory catalog).",
   "Aucune VM Linux ou Windows : créez-en une (partie 2) ou adoptez-en une (partie 3).": "No Linux or Windows VM: create one (part 2) or adopt one (part 3).",
   "Windows : le compte Administrateur intégré est nécessaire (droits complets). Il est activé sur les VM Windows 11 créées par VM Factory.": "Windows: the built-in Administrator account is required (full rights). It is enabled on the Windows 11 VMs created by VM Factory.",
   "Linux : un compte qui peut utiliser sudo (ou root).": "Linux: an account that can use sudo (or root).",
@@ -313,7 +313,7 @@ const DICT = {
   "Arrêter": "Stop", "Aucun hyperviseur détecté.": "No hypervisor detected.", "Aucun modèle de VM publié sur le serveur.": "No VM template published on the server.",
   "Aucun pfSense": "No pfSense", "dans VMware": "in VMware", "Création en cours…": "Being created…", "dans VirtualBox": "in VirtualBox", "Aucune VM": "No VM", "Aucune VM cochée": "No VM selected", "Aucune VM de VM Factory dans ": "No VM Factory VMs in ",
   "Bouton « ⋯ » d'une VM : la démarrer, l'arrêter, la redémarrer ou la supprimer.": "A VM's “⋯” button: start, stop, restart or delete it.",
-  "Bridge (réseau de l'établissement)": "Bridge (local network)", "C'est l'adresse de pfSense (passerelle)": "This is pfSense's address (gateway)",
+  "Bridge (réseau local)": "Bridge (local network)", "C'est l'adresse de pfSense (passerelle)": "This is pfSense's address (gateway)",
   "Carte": "Adapter", "Ce nom est déjà utilisé": "This name is already used", "Ce réseau demande pfSense": "This network requires pfSense",
   "Ces VM ne seront plus sur leur réseau": "These VMs will no longer be on their network", "Cette VM ne sera plus sur son réseau": "This VM will no longer be on its network",
   "Chez lui : « Ouvrir le dossier », puis copier le dossier du modèle ": "On their PC: “Open folder”, then copy the template folder ",
@@ -321,7 +321,7 @@ const DICT = {
   "Choisissez un nom": "Choose a name", "Compte de connexion des VM Linux": "Login account for the VMs", "Compte de connexion des VM": "Login account for the VMs",
   "Configuration": "Configuration", "Configuration de ": "Configuration of ", "Continuer": "Continue", "Création…": "Creating…", "Créer": "Create",
   "Créer la VM": "Create the VM", "Créez la VM normalement : l'image est reconnue, rien n'est téléchargé.": "Create the VM as usual: the image is recognized, nothing is downloaded.",
-  "DHCP de l'hyperviseur (NAT)": "Hypervisor DHCP (NAT)", "DHCP de l'établissement": "Local network DHCP", "DMZ isolée": "Isolated DMZ",
+  "DHCP de l'hyperviseur (NAT)": "Hypervisor DHCP (NAT)", "DHCP du réseau local": "Local network DHCP", "DMZ isolée": "Isolated DMZ",
   "Dernier nombre de l'adresse IP": "Last number of the IP address", "Disque (Go)": "Disk (GB)", "Disque de ": "Disk of ", "Disque trop petit": "Disk too small",
   "Démarrage…": "Starting…", "Démarrer": "Start",
   "Elle devient une VM de VM Factory : groupes par réseau, ressources (processeurs, mémoire) et suppression depuis le lanceur. ": "It becomes a VM Factory VM: network groups, resources (processors, memory) and deletion from the launcher. ",
@@ -358,8 +358,8 @@ const DICT = {
   "Nom invalide (15 caractères maximum : lettres, chiffres et tirets).": "Invalid name (15 characters max: letters, digits and hyphens).",
   "Nom réservé au système": "Name reserved by the system", "Nouvelle version disponible": "New version available", "IP dynamique": "Dynamic IP", "Segments LAN créés : les VM sont déjà reliées, mais VMware Workstation n'affichera leurs noms (lan_server…) qu'une fois fermé puis rouvert. Inutile de redémarrer les VM.": "LAN segments created: the VMs are already connected, but VMware Workstation will only show their names (lan_server…) once closed and reopened. No need to restart the VMs.", "Pour créer les segments LAN, VMware Workstation doit être fermé. Fermez-le avant de créer des VM.": "To create the LAN segments, VMware Workstation must be closed. Close it before creating VMs.", "Réseau plein.": "Network full.",
   "Ouverture de la fenêtre…": "Opening the window…", "Ouverture…": "Opening…", "Ouverture impossible": "Cannot open", "Ouvrir la fenêtre": "Open the window",
-  "Ouvrir la fenêtre de la VM": "Open the VM window", "Ouvrir le dossier": "Open folder", "Ouvrir le dossier des images (pour les partager avec un camarade)": "Open the images folder (to share them with a classmate)",
-  "Pare-feu pfSense": "pfSense firewall", "Partager une image avec un camarade": "Share an image with a classmate", "Partir de": "Start from",
+  "Ouvrir la fenêtre de la VM": "Open the VM window", "Ouvrir le dossier": "Open folder", "Ouvrir le dossier des images (pour les copier sur un autre PC)": "Open the images folder (to copy them to another PC)",
+  "Pare-feu pfSense": "pfSense firewall", "Copier une image sur un autre PC": "Copy an image to another PC", "Partir de": "Start from",
   "Passer en mode clair": "Switch to light mode", "Passer en mode sombre": "Switch to dark mode", "Passerelle": "Gateway", "Passerelle de ": "Gateway of ", "Plus tard": "Later",
   "Pour les gérer entièrement (ressources, suppression, groupes par réseau), « Adoptez »-les. Le lanceur ne les modifie ni ne les supprime jamais sans adoption.": "To manage them fully (resources, deletion, network groups), “Adopt” them. The launcher never changes or deletes them without adoption.",
   "Processeurs": "Processors", "Processeurs de ": "Processors of ", "Processeurs, mémoire, disque": "Processors, memory, disk", "RAM (Mo)": "RAM (MB)",
@@ -374,7 +374,7 @@ const DICT = {
   "Sans pfSense, les VM sont en NAT ou en Bridge. Installez-le pour disposer de ses réseaux internes.": "Without pfSense, VMs use NAT or Bridge. Install it to get its internal networks.",
   "Sans serveur du tout, le lanceur démarre en mode hors ligne s'il a déjà été ouvert une fois : seules les images présentes sur le PC sont utilisables.": "Without any server, the launcher starts in offline mode if it has been opened once before: only the images on this PC can be used.",
   "Serveur ": "Server ", "Serveur": "Server",
-  "Si le réseau de l'établissement est saturé, un camarade qui a déjà téléchargé une image peut vous la donner (clé USB, disque externe, partage réseau).": "If the network is overloaded, a classmate who has already downloaded an image can give it to you (USB stick, external drive, network share).",
+  "Une image déjà téléchargée sur un autre PC peut être copiée sur celui-ci (clé USB, disque externe, partage réseau), au lieu d'être téléchargée à nouveau.": "An image already downloaded on another PC can be copied to this one (USB stick, external drive, network share) instead of being downloaded again.",
   "Si vous réinstallez ensuite pfSense avec un autre plan d'adressage, ces VM garderont leur ancienne adresse IP et ne seront plus sur le bon réseau : il faudra les recréer.": "If you then reinstall pfSense with another addressing plan, these VMs will keep their old IP address and will no longer be on the right network: they will have to be recreated.",
   "Suppression impossible": "Cannot delete", "Supprimer": "Delete", "Supprimer…": "Delete…", "Supprimer cette image": "Delete this image", "Supprimer l'image ": "Delete the image ", "Supprimer quand même": "Delete anyway",
   "Suppression…": "Deleting…",
@@ -391,7 +391,7 @@ const DICT = {
   "accès Internet direct": "direct Internet access", "celui du modèle": "the template's", "cette VM": "this VM", "compte : ": "account: ", "détecté": "detected",
   "en entier": "entirely", "jonction au domaine": "domain join", "non installé": "not installed",
   "pfSense sera installé avec le plan d'adressage par défaut. Pour le personnaliser, installez-le d'abord seul (« Installer pfSense »).": "pfSense will be installed with the default addressing plan. To customize it, install it alone first (“Install pfSense”).",
-  "relais DHCP → ": "DHCP relay → ", "réseau de l'établissement": "local network", "réseau plein": "network full",
+  "relais DHCP → ": "DHCP relay → ", "réseau local": "local network", "réseau plein": "network full",
   "tout ce que vous y avez fait (fichiers, configuration) sera perdu, et le mot de passe redevient celui par défaut. Sauvegardez d'abord ce que vous voulez garder.": "everything you did in it (files, configuration) will be lost, and the password goes back to the default. Back up what you want to keep first.",
   "À corriger avant de créer : ": "To fix before creating: ", "Échec : ": "Failed: ", "État": "State", "État inconnu": "Unknown state", "État · actions": "State · actions",
   "Éteinte": "Off", "↻ nouvelle version disponible": "↻ new version available", "Machines virtuelles pour les TPs": "Virtual machines for lab classes",
@@ -509,7 +509,7 @@ const PATTERNS = [
   [/^mémoire insuffisante : (cette VM demande|ces VM demandent) (.+), il ne reste que (.+) disponibles sur ce PC \((.+) en tout\)\. Réduisez la mémoire des VM \(Ressources\), arrêtez d'autres VM ou fermez des applications$/,
     (m, a, b, c, d) => `not enough memory: ${a.startsWith("cette") ? "this VM needs" : "these VMs need"} ${b}, only ${c} available on this PC (${d} in total). Reduce the VMs' memory (Resources), stop other VMs or close applications`],
   [/^espace disque insuffisant : il faut environ (\d+) Go libres, il n'y en a que (\d+) sur le disque de (.+)\. Libérez de la place.*$/, "not enough disk space: about $1 GB free needed, only $2 on the disk of $3. Free some space (“Empty” images, delete VMs) or use another PC"],
-  [/^serveur injoignable et aucune image « (.+) » sur ce PC.*$/, "server unreachable and no “$1” image on this PC: get it from a classmate's PC (“Share an image”), or wait for the server to come back"],
+  [/^serveur injoignable et aucune image « (.+) » sur ce PC.*$/, "server unreachable and no “$1” image on this PC: copy it from another PC (“Copy an image to another PC”), or wait for the image folder to be served again"],
   [/^(.+) : version (.+) déjà sur ce PC utilisée \(nouvelle version (.+) non téléchargée\)$/, "$1: version $2 already on this PC used (new version $3 not downloaded)"],
 ];
 for (const [k, v] of [["Go", "GB"], ["Mo", "MB"]]) PATTERNS.push([new RegExp("(\\d|,)\\s" + k + "\\b", "g"), "$1 " + v]);
@@ -739,7 +739,7 @@ function renderForm(force) {
   $("tab-one").setAttribute("aria-selected", UI.addTab !== "many"); $("tab-many").setAttribute("aria-selected", UI.addTab === "many");
   $("add").classList.toggle("wide", UI.addTab === "many" && !!HV);
   if (UI.addTab === "many" && HV) {
-    // La liste est gardée entre deux affichages (et après un échec) : l'élève la corrige au lieu de tout refaire
+    // La liste est gardée entre deux affichages (et après un échec) : l'utilisateur la corrige au lieu de tout refaire
     if (!UI.multi || UI.multi.hv !== HV) UI.multi = { hv: HV, el: multiPanel() };
     else UI.multi.el.refresh();
     box.append(UI.multi.el); return;
@@ -748,7 +748,7 @@ function renderForm(force) {
   if (!HV || !templates.length) { box.append(el("p", { class: "mute" }, !HV ? "Aucun hyperviseur détecté." : "Aucun modèle de VM publié sur le serveur.")); return; }
   if (!tmpl(F.template) || tmpl(F.template).role === "router") F.template = templates[0].id;
   if (F.auto) F.name = autoName(F.template);
-  const nets = [["nat", "NAT (accès Internet direct)"], ["bridge", "Bridge (réseau de l'établissement)"]]
+  const nets = [["nat", "NAT (accès Internet direct)"], ["bridge", "Bridge (réseau local)"]]
     .concat(e.router ? e.subnets.map((s) => [s.name, `${s.name} – ${s.cidr} (pfSense)`]) : []);
   if (!nets.some(([v]) => v === F.net)) F.net = "nat";
   const t = tmpl(F.template);
@@ -814,7 +814,7 @@ function dhcpSource(net) {
 function ipField(inPf) {
   const lab = el("label", { for: "f-ip" }, "Adresse IP");
   if (!inPf) return el("div", { class: "field" }, el("span", { class: "flabel" }, "Adresse IP"),
-    el("div", { class: "fakefield" }, F.net === "bridge" ? "DHCP de l'établissement" : "DHCP de l'hyperviseur (NAT)"));
+    el("div", { class: "fakefield" }, F.net === "bridge" ? "DHCP du réseau local" : "DHCP de l'hyperviseur (NAT)"));
   const P = ipParts(F.net), auto = nextIP(F.net) || "";
   const msg = el("span", { class: "xs" });
   const src = dhcpSource(F.net);
@@ -852,7 +852,7 @@ function advanced(t, inPf) {
   const feats = (S.catalog.features || []).filter((f) => !f.auto && f.applies_to.includes(t.os) && famOK(f, t) && (!f.kinds?.length || !t.kind || f.kinds.includes(t.kind)));
   if (!feats.length) return null;
   const d = el("details", { class: "adv" }, el("summary", {}, el("span", {}, `Fonctionnalités à installer (${feats.map((f) => f.name.split(" – ")[0].replace(/^Joindre un domaine.*/, "jonction au domaine")).join(", ")})`), el("span", { class: "advhint" }, "Choisir")));
-  // le formulaire est redessiné à chaque case cochée : on garde le panneau ouvert tant que l'élève ne le referme pas
+  // le formulaire est redessiné à chaque case cochée : on garde le panneau ouvert tant que l'utilisateur ne le referme pas
   d.open = !!(F.advOpen || F.features.length);
   d.addEventListener("toggle", () => { F.advOpen = d.open; });
   if (!inPf) { d.append(el("p", { class: "small mute", style: "margin:0" }, "Les fonctionnalités demandent un réseau de pfSense (une adresse fixe).")); return d; }
@@ -1050,12 +1050,12 @@ function groupDefs() {
   if (e.router) d.push({ id: "router", title: "Routeur pfSense", sub: "WAN : NAT", canAdd: false });
   for (const s of e.router ? e.subnets : []) d.push({ id: s.name, title: s.name + (s.isolated ? " (isolée)" : ""), sub: `${s.cidr} · passerelle ${s.gateway}`, canAdd: true });
   d.push({ id: "nat", title: "NAT", sub: "accès Internet direct", canAdd: true });
-  d.push({ id: "bridge", title: "Bridge", sub: "réseau de l'établissement", canAdd: true });
+  d.push({ id: "bridge", title: "Bridge", sub: "réseau local", canAdd: true });
   return d;
 }
 function vmIP(v) {
   if (v.net === "router") return v.wan ? "WAN " + v.wan : "WAN : DHCP (NAT)";
-  return v.net === "nat" ? "DHCP (NAT)" : v.net === "bridge" ? "DHCP de l'établissement" : v.dhcp ? "DHCP" : v.ip;
+  return v.net === "nat" ? "DHCP (NAT)" : v.net === "bridge" ? "DHCP du réseau local" : v.dhcp ? "DHCP" : v.ip;
 }
 function dotFor(v) { const s = UI.pending[v.name] || v.state === "creating" ? "busy" : v.state === "running" ? "on" : v.state === "missing" ? "bad" : "off"; return el("span", { class: "dot " + s }); }
 function stateEl(v) {
@@ -1113,7 +1113,7 @@ async function otherAct(v, action, extra) {
 }
 function openAdoptDialog(v) {
   const e = env();
-  const nets = [["nat", "NAT"], ["bridge", "Bridge (réseau de l'établissement)"]].concat(e.router ? e.subnets.map((s) => [s.name, `${s.name} – ${s.cidr}`]) : []);
+  const nets = [["nat", "NAT"], ["bridge", "Bridge (réseau local)"]].concat(e.router ? e.subnets.map((s) => [s.name, `${s.name} – ${s.cidr}`]) : []);
   const A = { net: "nat", ip: "" };
   const ipF = el("div", { class: "field", hidden: true }, el("label", { for: "ad-ip" }, "Adresse IP de la VM (vide = lue par les outils invités, sinon « DHCP »)"),
     el("input", { id: "ad-ip", class: "mono", placeholder: "ex. 10.10.10.50", oninput: (ev) => (A.ip = ev.target.value.trim()) }));
@@ -1376,14 +1376,14 @@ function askDelete(v) {
 function openPfDialog() {
   const rt = routerTemplate(); if (!rt) return;
   const plan = JSON.parse(JSON.stringify(S.catalog.network.subnets || []));
-  // Ni relais ni serveur DHCP par défaut : c'est l'élève qui les active (onglets Relais DHCP / Serveur DHCP)
+  // Ni relais ni serveur DHCP par défaut : c'est l'utilisateur qui les active (onglets Relais DHCP / Serveur DHCP)
   plan.forEach((s) => { delete s.relay; delete s.dhcp_from; delete s.dhcp_to; });
   const strictFeat = (S.catalog.features || []).find((f) => f.id === "strict-dmz");
   const P = { name: "pfsense", pass: "", strict: !!strictFeat, cpus: 0, mem: 0 };
   const err = el("p", { class: "badt small", style: "margin:0" });
   const planErr = el("div", { class: "badt small", role: "alert", style: "display:flex;flex-direction:column;gap:2px" });
   let installBtn = null;
-  // la passerelle suit le réseau (première adresse, .1) tant que l'étudiant ne l'a pas modifiée lui-même
+  // la passerelle suit le réseau (première adresse, .1) tant que l'utilisateur ne l'a pas modifiée lui-même
   plan.forEach((s) => { const n = parseCIDR(s.cidr); s._auto = !!n && s.gateway === intToIP(n.net + 1); });
   // VM restées sur les réseaux d'un ancien pfSense : leur adresse doit tenir dans le nouveau plan
   const orphanBox = el("div", {});
@@ -1497,7 +1497,7 @@ function ipToInt(ip) {
   return ((+p[0] << 24) >>> 0) + (+p[1] << 16) + (+p[2] << 8) + +p[3];
 }
 function intToIP(n) { return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join("."); }
-// « 10.10.40.0/24 » -> { net, bits, size } (adresse de réseau recalculée si l'étudiant a tapé une adresse d'hôte)
+// « 10.10.40.0/24 » -> { net, bits, size } (adresse de réseau recalculée si l'utilisateur a tapé une adresse d'hôte)
 function parseCIDR(c) {
   const m = /^\s*([\d.]+)\s*\/\s*(\d{1,2})\s*$/.exec(c || "");
   if (!m) return null;
@@ -1593,7 +1593,7 @@ function multiPanel() {
   };
   const newRow = (template, name, net) => {
     const t = tmpl(template) || {};
-    // auto : nom proposé par le lanceur, qui suit le modèle choisi tant que l'élève ne l'a pas modifié lui-même
+    // auto : nom proposé par le lanceur, qui suit le modèle choisi tant que l'utilisateur ne l'a pas modifié lui-même
     const r = { on: true, template, name: freeName(name || autoName(template)), auto: !name, net: net || "nat", cpus: t.hw?.cpus || 1, mem: t.hw?.memory_mb || 1024, disk: tdisk(t) };
     rows.push(r); return r;
   };
@@ -1740,7 +1740,7 @@ function fmtGo(b) { return b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1).replace(".", 
 function renderCache() {
   const c = S.cache || {}; const box = $("cachebox"); box.textContent = "";
   const imgs = (c.images || []).filter((i) => i.complete);
-  // Budget mémoire : ce que prennent les VM de VM Factory allumées, et ce qui reste au PC (Windows de l'élève compris)
+  // Budget mémoire : ce que prennent les VM de VM Factory allumées, et ce qui reste au PC (Windows compris)
   const h = host(), on = env().vms.filter((v) => v.state === "running");
   const vmMem = on.reduce((a, v) => a + (v.memory_mb || 0), 0);
   if (h.memory_mb) {
@@ -1759,7 +1759,7 @@ function renderCache() {
       el("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap" },
         el("span", { class: "small" }, "Images sur ce PC : ", el("strong", {}, c.size_bytes ? fmtGo(c.size_bytes) : "aucune")),
         el("span", { style: "display:flex;gap:6px" },
-          el("button", { type: "button", class: "sm", title: "Ouvrir le dossier des images (pour les partager avec un camarade)", onclick: openCacheFolder }, "Ouvrir le dossier"),
+          el("button", { type: "button", class: "sm", title: "Ouvrir le dossier des images (pour les copier sur un autre PC)", onclick: openCacheFolder }, "Ouvrir le dossier"),
           c.size_bytes ? el("button", { type: "button", class: "sm", disabled: S.busy || !!UI.job, onclick: askClearCache }, "Vider") : null)),
       imgs.length ? el("ul", { style: "margin:0;padding:0;list-style:none;font-size:12.5px;display:flex;flex-direction:column;gap:2px" }, imgs.map((i) =>
         el("li", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px" },
@@ -1769,7 +1769,7 @@ function renderCache() {
             disabled: S.busy || !!UI.job, onclick: () => askDeleteImage(i) }, svg(ICON.trash, 16))))) : null),
     el("span", { class: "xs mute" }, "Gardées pour créer vos VM sans retélécharger. Les anciennes versions sont supprimées automatiquement" +
       (c.freed_bytes ? ` (${fmtGo(c.freed_bytes)} libérés depuis l'ouverture du lanceur).` : ".") + " ",
-      el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); shareHelp(); } }, "Partager une image avec un camarade")));
+      el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); shareHelp(); } }, "Copier une image sur un autre PC")));
 }
 async function openCacheFolder() {
   try { await api("/api/cache/open", {}); }
@@ -1777,9 +1777,9 @@ async function openCacheFolder() {
 }
 function shareHelp() {
   const c = S.cache || {};
-  openDialog([el("div", { class: "dh" }, el("h2", {}, "Partager une image avec un camarade")),
+  openDialog([el("div", { class: "dh" }, el("h2", {}, "Copier une image sur un autre PC")),
     el("div", { class: "db subt", style: "font-size:14px" },
-      el("p", { style: "margin:0" }, "Si le réseau de l'établissement est saturé, un camarade qui a déjà téléchargé une image peut vous la donner (clé USB, disque externe, partage réseau)."),
+      el("p", { style: "margin:0" }, "Une image déjà téléchargée sur un autre PC peut être copiée sur celui-ci (clé USB, disque externe, partage réseau), au lieu d'être téléchargée à nouveau."),
       el("ol", { style: "margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px" },
         el("li", {}, "Chez lui : « Ouvrir le dossier », puis copier le dossier du modèle ", el("strong", {}, "en entier"), ", par exemple ", el("span", { class: "mono" }, "win-11"), " (il contient le dossier de version et son disk.vmdk)."),
         el("li", {}, "Chez vous : « Ouvrir le dossier », puis y coller ce dossier. Le chemin doit être identique : ", el("span", { class: "mono" }, "<modèle>/<version>/disk.vmdk"), "."),
@@ -1805,7 +1805,7 @@ function askDeleteImage(i) {
         refresh();
       } }, "Supprimer"))]);
 }
-// Nouvelle version publiée mais pas encore sur le PC, alors qu'une ancienne y est : l'élève choisit (réseau saturé…).
+// Nouvelle version publiée mais pas encore sur le PC, alors qu'une ancienne y est : l'utilisateur choisit (réseau saturé…).
 // Renvoie la liste des modèles pour lesquels il garde la version du PC, ou null s'il annule.
 function chooseVersions(templateIds) {
   const imgs = (S.cache?.images || []).filter((i) => i.complete);

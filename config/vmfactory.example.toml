@@ -1,17 +1,18 @@
 # Copiez ce fichier en config/vmfactory.toml puis adaptez-le.
 
 [server]
-# Adresse que les étudiants utiliseront. Utilisez de préférence un NOM (DNS ou fichier hosts),
-# pas une IP : si l'IP du serveur change, il suffit de mettre à jour le DNS.
-url = "https://vmfactory.labo.internal"
+# Adresse du dossier d'images, embarquée dans le lanceur par tools/build-launcher.sh. Sur ce PC, le dossier se sert avec :
+#   cd server/www && python3 -m http.server 8080 --bind 127.0.0.1
+# Depuis un autre PC du réseau : --bind 0.0.0.0, et ici l'adresse de ce PC (ex. http://192.0.2.10:8080).
+url = "http://127.0.0.1:8080"
 # Dossier publié par le serveur web (relatif à la racine du projet)
 www_root = "server/www"
 
 [account]
-# Compte de connexion des VM (sauf pfSense) ; l'élève peut en choisir un autre dans le lanceur.
+# Compte de connexion des VM (sauf pfSense) proposé par défaut ; on peut en choisir un autre dans le lanceur.
 # Linux : le compte du modèle est renommé. Windows : ce compte est créé (administrateur local) en plus de celui du modèle.
 # Après modification : ./tools/vmfactory catalog (ni rebuild des images, ni du lanceur).
-user = "labo"
+user = "user"
 password = "P@ssw0rd"
 
 [network]

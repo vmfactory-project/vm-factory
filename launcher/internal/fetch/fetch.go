@@ -1,6 +1,6 @@
-// Package fetch télécharge le catalogue et les disques depuis le serveur interne en HTTPS.
-// Le certificat racine de l'établissement est embarqué dans le programme (ca.pem) : l'étudiant
-// n'a rien à installer dans Windows pour que le lanceur fasse confiance au serveur.
+// Package fetch télécharge le catalogue et les disques depuis le dossier d'images (HTTP en local, ou HTTPS).
+// En HTTPS, le lanceur fait confiance aux certificats du système ; l'option -ca ajoute un certificat racine
+// (autorité privée).
 package fetch
 
 import (
@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,28 +21,26 @@ import (
 	"time"
 )
 
-//go:embed ca.pem
-var embeddedCA []byte
-
 type Client struct {
-	Base string // https://vmfactory.labo.internal
+	Base string // ex. http://127.0.0.1:8080
 	HTTP *http.Client
 }
 
-// New construit un client. caFile (optionnel) remplace le CA embarqué ; insecure ne doit servir qu'aux tests.
+// New construit un client. caFile (optionnel) : certificat racine ajouté à ceux du système ; insecure ne doit servir
+// qu'aux tests.
 func New(base, caFile string, insecure bool) (*Client, error) {
 	pool, err := x509.SystemCertPool()
 	if err != nil || pool == nil {
 		pool = x509.NewCertPool()
 	}
-	ca := embeddedCA
 	if caFile != "" {
-		if ca, err = os.ReadFile(caFile); err != nil {
+		ca, err := os.ReadFile(caFile)
+		if err != nil {
 			return nil, err
 		}
-	}
-	if len(strings.TrimSpace(string(ca))) > 0 && !pool.AppendCertsFromPEM(ca) {
-		return nil, fmt.Errorf("certificat racine illisible (ca.pem)")
+		if !pool.AppendCertsFromPEM(ca) {
+			return nil, fmt.Errorf("certificat racine illisible (%s)", caFile)
+		}
 	}
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{RootCAs: pool, InsecureSkipVerify: insecure, MinVersion: tls.VersionTLS12},
@@ -86,12 +83,12 @@ func (c *Client) JSON(rel string, v any) error {
 // Progress est appelé régulièrement : octets reçus, total (0 si inconnu).
 type Progress func(done, total int64)
 
-// ErrCanceled : téléchargement arrêté à la demande de l'élève (bouton « Annuler le téléchargement »).
+// ErrCanceled : téléchargement arrêté à la demande de l'utilisateur (bouton « Annuler le téléchargement »).
 var ErrCanceled = errors.New("téléchargement annulé")
 
 // Download télécharge vers dest avec reprise (dest.part + en-tête Range) et vérifie le SHA256.
 // Si dest existe déjà avec le bon hash, rien n'est retéléchargé (cache).
-// ctx annulé : le téléchargement s'arrête et la partie déjà reçue est effacée (l'élève ne veut plus de cette image).
+// ctx annulé : le téléchargement s'arrête et la partie déjà reçue est effacée (l'utilisateur ne veut plus de cette image).
 func (c *Client) Download(ctx context.Context, rel, dest, wantSHA string, prog Progress) error {
 	if ctx == nil {
 		ctx = context.Background()

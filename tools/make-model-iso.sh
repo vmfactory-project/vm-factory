@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fabrique work/model-tools.iso : le CD d'outils a brancher dans une VM "modele" faite a la main.
 # Windows : ouvrir le CD, double-cliquer PREPARER.cmd. Linux : sudo bash <CD>/preparer.sh.
-# Voir la procedure enseignant (chapitre 1 et « Ajouter un autre Linux »).
+# Linux : la VM doit respecter les prérequis indiqués en tête de tools/model/preparer.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 W=work/model-tools

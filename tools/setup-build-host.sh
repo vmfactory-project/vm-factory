@@ -1,7 +1,7 @@
 #!/bin/bash
 # Prépare une VM Debian 12/13 (ou Ubuntu) pour fabriquer les templates ET servir les fichiers.
 # À lancer en root :  sudo ./tools/setup-build-host.sh
-# (Le serveur web, Apache, s'installe à part : sudo ./tools/setup-apache.sh. Docker n'est plus utilisé.)
+# (Les images publiées se servent avec : cd server/www && python3 -m http.server 8080 --bind 127.0.0.1)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Lancez ce script avec sudo."; exit 1; }
 
@@ -21,5 +21,5 @@ if [ -n "${SUDO_USER:-}" ]; then usermod -aG kvm "$SUDO_USER"; fi
 
 echo
 if [ -e /dev/kvm ]; then echo "[OK] /dev/kvm présent : les builds seront rapides."
-else echo "[!!] /dev/kvm ABSENT : activez la virtualisation imbriquée (CPU 'host' dans Proxmox, voir docs/PROXMOX.md)."; fi
+else echo "[!!] /dev/kvm ABSENT : activez la virtualisation imbriquée (dans Proxmox : type de processeur « host » pour cette VM)."; fi
 echo "Reconnectez-vous (groupe kvm), puis : ./tools/vmfactory check"

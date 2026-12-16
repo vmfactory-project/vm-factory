@@ -2,21 +2,29 @@ work/
 isos/*.iso
 isos/*.gz
 config/vmfactory.toml
-server/.env
-server/ca/*.crt
-server/www/templates/
-server/www/launcher/
-server/www/catalog.json
-server/www/features/
-server/www/scripts/
-server/www/docs/
-launcher/internal/fetch/ca.pem
+config/proxmox.toml
+# données du serveur VM Factory (comptes, certificat et sa clé, jetons des serveurs Proxmox)
+donnees-serveur/
+launcher/donnees-serveur/
+launcher/vmf-serveur
+launcher/vmf-serveur.exe
+launcher/vmf-faux-proxmox
+launcher/vmf-faux-proxmox.exe
+# dossier d'images publié (tools/vmfactory publish, catalog ; tools/build-launcher.sh) : fabriqué, jamais suivi
+server/
 __pycache__/
-server/caddy_data.tgz
-server/certs/
-server/www/ca/
 
 # ressources Windows générées par tools/build-launcher.sh
 launcher/*.syso
 launcher/winres/build.rc
-config/ca/*.crt
+
+# jamais dans un dépôt : archives, images disque, clés, certificats, secrets
+*.zip
+*.iso
+*.pem
+*.key
+*.crt
+.env
+
+# paquets du conteneur fabriqués par tools/proxmox/paquet-conteneur.sh
+paquets/

@@ -21,10 +21,10 @@ var errBusy = errors.New("une création de VM est en cours : réessayez quand el
 
 var (
 	cacheMu    sync.Mutex
-	cacheFreed int64 // octets libérés depuis le démarrage du lanceur (affiché à l'élève)
+	cacheFreed int64 // octets libérés depuis le démarrage du lanceur (affiché à l'utilisateur)
 )
 
-// CacheInfo : ce que l'élève voit dans l'interface.
+// CacheInfo : ce que l'utilisateur voit dans l'interface.
 type CacheInfo struct {
 	SizeBytes  int64        `json:"size_bytes"`  // place occupée par les images en cache
 	FreedBytes int64        `json:"freed_bytes"` // place libérée automatiquement depuis le démarrage
@@ -69,7 +69,7 @@ func (e *Env) PruneCache() []string {
 	if len(cat.Templates) == 0 {
 		return nil // catalogue vide ou illisible : ne rien conclure
 	}
-	// Une ancienne version n'est supprimée qu'une fois la nouvelle présente sur le PC : un élève qui reporte la mise à
+	// Une ancienne version n'est supprimée qu'une fois la nouvelle présente sur le PC : un utilisateur qui reporte la mise à
 	// jour (réseau saturé) peut continuer de créer des VM avec la version qu'il a.
 	keep := map[string]bool{}
 	published := map[string]bool{}
@@ -228,7 +228,7 @@ func fmtMB(mb int64) string {
 const gb = int64(1) << 30
 
 // checkSpace refuse une création qui remplirait le disque : sinon VirtualBox met la VM « en pause »
-// en plein démarrage, sans explication pour l'élève. Estimation : image à télécharger (si absente)
+// en plein démarrage, sans explication pour l'utilisateur. Estimation : image à télécharger (si absente)
 // + copie de chaque disque (environ 2,5 fois l'image compressée, au plus sa taille maximale ; mesuré : 16 Go -> 34 Go)
 // + 2 Go de marge.
 func (e *Env) checkSpace(vms []*plan.VM) error {

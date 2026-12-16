@@ -5,7 +5,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y apache2 php libapache2-mod-php curl
 ip=$(hostname -I | awk '{print $1}')
-# Page d'accueil seulement si c'est encore celle de Debian (ne pas écraser un site déjà fait par l'élève)
+# Page d'accueil seulement si c'est encore celle de Debian (ne pas écraser un site déjà fait)
 if [ ! -f /var/www/html/index.html ] || grep -q "Apache2 Debian Default Page" /var/www/html/index.html; then
   cat > /var/www/html/index.html <<HTML
 <!doctype html><html lang="fr"><meta charset="utf-8"><title>$(hostname)</title>
