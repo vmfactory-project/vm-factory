@@ -31,9 +31,12 @@ ask() { # ask VARIABLE "question" "valeur proposée"
   if [ -n "${3:-}" ]; then read -r -p "$2 [$3] : " answer; else read -r -p "$2 : " answer; fi
   printf -v "$1" '%s' "${answer:-${3:-}}"
 }
+ip2int() { local IFS=. a b c d; read -r a b c d <<< "$1"; echo $(( (a << 24) | (b << 16) | (c << 8) | d )); }
+int2ip() { echo "$(( ($1 >> 24) & 255 )).$(( ($1 >> 16) & 255 )).$(( ($1 >> 8) & 255 )).$(( $1 & 255 ))"; }
+maskint() { echo $(( (0xFFFFFFFF << (32 - $1)) & 0xFFFFFFFF )); }
 valid_ip() { # a.b.c.d (chaque nombre de 0 à 255)
   local IFS=. n
-  [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  [[ $1 =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || return 1
   for n in $1; do [ "$n" -le 255 ] || return 1; done
 }
 
@@ -167,23 +170,56 @@ done
 ask VLAN "Numéro de VLAN (vide : aucun)" ""
 [ -z "$VLAN" ] || [[ $VLAN =~ ^[0-9]+$ && $VLAN -ge 1 && $VLAN -le 4094 ]] || die "VLAN : un nombre de 1 à 4094."
 
-echo "  Adresse FIXE, avec la longueur du masque (ex. 192.0.2.50/24). Choisissez-la hors de la plage DHCP de votre"
-echo "  box ou de votre pfSense, pour qu'aucun autre appareil ne la reçoive."
+# Réseau du pont sur le nœud (s'il y a une adresse) : sert d'exemple, de masque et de passerelle proposés.
+NODE_CIDR=$(ip -4 -o addr show dev "$BRIDGE" 2>/dev/null | awk '{print $4; exit}')
+NODE_GW=$(ip -4 route show default dev "$BRIDGE" 2>/dev/null | awk '{print $3; exit}')
+DEF_MASK=24; NET_HINT=""
+if [ -n "$NODE_CIDR" ]; then
+  DEF_MASK=${NODE_CIDR#*/}
+  NET_HINT="$(int2ip $(( $(ip2int "${NODE_CIDR%/*}") & $(maskint "$DEF_MASK") )))/$DEF_MASK"
+  echo "  Le pont $BRIDGE est sur le réseau $NET_HINT (adresse du nœud : ${NODE_CIDR%/*}${NODE_GW:+, passerelle : $NODE_GW})."
+  echo "  Choisissez une adresse LIBRE de ce réseau, hors de la plage DHCP de votre box ou de votre pfSense."
+else
+  echo "  Le nœud n'a pas d'adresse sur $BRIDGE : indiquez une adresse libre du réseau de ce pont, avec son masque"
+  echo "  (ex. 10.0.20.50/24 si le pfSense de ce réseau est en 10.0.20.1), hors de sa plage DHCP."
+fi
 while :; do
-  ask CIDR "Adresse du conteneur" ""
+  ask CIDR "Adresse du conteneur (masque facultatif, /$DEF_MASK par défaut)" ""
+  [[ $CIDR == */* ]] || CIDR="$CIDR/$DEF_MASK"
   IP=${CIDR%/*}; MASK=${CIDR#*/}
-  [[ $CIDR == */* ]] && valid_ip "$IP" && [[ $MASK =~ ^[0-9]+$ ]] && [ "$MASK" -ge 8 ] && [ "$MASK" -le 30 ] && break
-  echo "  Forme attendue : 192.0.2.50/24"
+  if ! valid_ip "$IP" || ! [[ $MASK =~ ^[0-9]+$ ]] || [ "$MASK" -lt 8 ] || [ "$MASK" -gt 30 ]; then
+    echo "  Adresse invalide : 4 nombres de 0 à 255 séparés par des points, avec ou sans masque (ex. ${NET_HINT:+une adresse de $NET_HINT, }192.0.2.50 ou 192.0.2.50/24)."
+    continue
+  fi
+  NETADDR=$(( $(ip2int "$IP") & $(maskint "$MASK") ))
+  BCAST=$(( NETADDR | (~$(maskint "$MASK") & 0xFFFFFFFF) ))
+  if [ "$(ip2int "$IP")" = "$NETADDR" ] || [ "$(ip2int "$IP")" = "$BCAST" ]; then
+    echo "  $IP est l'adresse du réseau ou de diffusion de $(int2ip "$NETADDR")/$MASK : choisissez une autre adresse."; continue
+  fi
+  if [ -n "$NODE_CIDR" ] && [ "$IP" = "${NODE_CIDR%/*}" ]; then echo "  $IP est l'adresse du nœud lui-même : choisissez-en une autre."; continue; fi
+  if [ -n "$NET_HINT" ] && [ "$(int2ip "$NETADDR")/$MASK" != "$NET_HINT" ]; then
+    echo "  ATTENTION : $CIDR n'est pas dans le réseau du pont $BRIDGE ($NET_HINT)."
+    ask OK "Garder cette adresse quand même ? (oui/non)" "non"
+    [ "$OK" = oui ] || continue
+  fi
+  break
 done
+echo "  Adresse retenue : $IP, masque /$MASK (réseau $(int2ip "$NETADDR")/$MASK)."
+DEF_GW=""
+if [ -n "$NODE_GW" ] && [ $(( $(ip2int "$NODE_GW") & $(maskint "$MASK") )) = "$NETADDR" ]; then DEF_GW=$NODE_GW; fi
 while :; do
-  ask GW "Passerelle (la box, ou l'adresse du pfSense sur ce réseau)" ""
-  valid_ip "$GW" && break
-  echo "  Forme attendue : 192.0.2.1"
+  ask GW "Passerelle (la box, ou l'adresse du pfSense sur ce réseau)" "$DEF_GW"
+  if ! valid_ip "$GW"; then echo "  Adresse invalide (ex. l'adresse de votre box)."; continue; fi
+  if [ $(( $(ip2int "$GW") & $(maskint "$MASK") )) != "$NETADDR" ]; then
+    echo "  La passerelle doit être dans le même réseau que le conteneur ($(int2ip "$NETADDR")/$MASK)."; continue
+  fi
+  [ "$GW" != "$IP" ] || { echo "  La passerelle ne peut pas être l'adresse du conteneur."; continue; }
+  break
 done
 while :; do
   ask DNS "Serveur DNS" "$GW"
   valid_ip "$DNS" && break
-  echo "  Forme attendue : 192.0.2.1"
+  echo "  Adresse invalide (en général, la même que la passerelle)."
 done
 if ping -c 1 -W 1 "$IP" >/dev/null 2>&1; then
   echo "  ATTENTION : l'adresse $IP répond déjà au ping : un autre appareil l'utilise peut-être."
@@ -228,7 +264,16 @@ for i in $(seq 1 30); do
   if ct ping -c 1 -W 1 "$GW" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
-[ "$ok" = 1 ] || echo "ATTENTION : le conteneur ne joint pas la passerelle $GW (pont, VLAN ou adresse à vérifier). L'installation continue."
+if [ "$ok" != 1 ]; then
+  echo "ATTENTION : le conteneur ne joint pas sa passerelle $GW (pont, VLAN ou adresse à vérifier)."
+  echo "  Sans réseau, les mises à jour de Debian échoueront et la page ne sera pas joignable."
+  ask OK "Continuer quand même ? (non = arrêter et supprimer ce conteneur)" "non"
+  if [ "$OK" != oui ]; then
+    pct stop "$CTID" >/dev/null 2>&1 || true
+    pct destroy "$CTID" >/dev/null 2>&1 || true
+    die "conteneur $CTID supprimé ; relancez ce script avec d'autres réglages réseau."
+  fi
+fi
 
 step "Fuseau horaire (celui du nœud)"
 TZ_NODE=$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo Etc/UTC)
