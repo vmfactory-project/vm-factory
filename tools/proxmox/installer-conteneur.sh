@@ -18,13 +18,15 @@
 # Tout retirer : sur le nœud, pct stop <CTID> puis pct destroy <CTID> ; supprimer ce paquet de /root.
 #
 # Réalisé par Julien CHATILLON et François FERMENT.
-set -euo pipefail
+set -Eeuo pipefail
 
 OPT=/opt/vmfactory
 DATA=/var/lib/vmfactory
 PORT=8443
 
 die() { echo; echo "ÉCHEC : $*" >&2; exit 1; }
+# Tout arrêt imprévu dit où il a eu lieu (au lieu de s'arrêter sans un mot)
+trap 'echo "ÉCHEC inattendu (ligne $LINENO) : l'\''installation s'\''arrête. Envoyez ce message et les lignes au-dessus." >&2' ERR
 step() { echo; echo "== $*"; }
 ask() { # ask VARIABLE "question" "valeur proposée"
   local answer
@@ -57,7 +59,14 @@ echo "VM Factory $VERSION — installation dans un conteneur Proxmox"
 for c in pct pveam pvesh pvesm; do command -v "$c" >/dev/null || die "commande $c absente : ce script se lance sur un nœud Proxmox VE."; done
 [ "$(uname -m)" = x86_64 ] || die "seuls les nœuds x86_64 (amd64) sont pris en charge."
 
-ct() { pct exec "$CTID" -- "$@"; }
+# ct : commande dans le conteneur ; un échec est expliqué (commande et code). ctq : la même, sans message (tests).
+ctq() { pct exec "$CTID" -- "$@"; }
+ct() {
+  local rc=0
+  pct exec "$CTID" -- "$@" || rc=$?
+  [ "$rc" = 0 ] || echo "Commande en échec dans le conteneur $CTID (code $rc) : $*" >&2
+  return "$rc"
+}
 
 # Installe les fichiers de VM Factory dans le conteneur (installation et mise à jour)
 push_files() {
@@ -77,9 +86,9 @@ wait_service() {
   local i
   for i in $(seq 1 20); do
     sleep 1
-    if ct systemctl is-active --quiet vmfactory && ct bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null; then return 0; fi
+    if ctq systemctl is-active --quiet vmfactory && ctq bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null; then return 0; fi
   done
-  if ct journalctl -u vmfactory -n 30 -o cat 2>/dev/null | grep -q -E "NAMESPACE|226"; then
+  if ctq journalctl -u vmfactory -n 30 -o cat 2>/dev/null | grep -q -E "NAMESPACE|226"; then
     echo "Le conteneur refuse certaines protections de systemd : elles sont retirées (le service reste sans droits root)."
     ct mkdir -p /etc/systemd/system/vmfactory.service.d
     printf '[Service]\nProtectSystem=no\nProtectHome=no\nPrivateTmp=no\nPrivateDevices=no\nProtectKernelTunables=no\nProtectControlGroups=no\nRestrictNamespaces=no\n' > "$TMP/sansbac.conf"
@@ -88,7 +97,7 @@ wait_service() {
     ct systemctl restart vmfactory
     for i in $(seq 1 15); do
       sleep 1
-      if ct systemctl is-active --quiet vmfactory && ct bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null; then return 0; fi
+      if ctq systemctl is-active --quiet vmfactory && ctq bash -c "exec 3<>/dev/tcp/127.0.0.1/$PORT" 2>/dev/null; then return 0; fi
     done
   fi
   echo "Le service ne répond pas. Ses derniers messages :"
@@ -98,8 +107,8 @@ wait_service() {
 
 show_access() { # adresse, empreinte, code
   local fp code
-  fp=$(ct journalctl -u vmfactory -o cat 2>/dev/null | sed -n 's/^Empreinte du certificat : //p' | tail -n 1)
-  code=$(ct cat "$DATA/code-premiere-connexion" 2>/dev/null || true)
+  fp=$(ctq journalctl -u vmfactory -o cat 2>/dev/null | sed -n 's/^Empreinte du certificat : //p' | tail -n 1)
+  code=$(ctq cat "$DATA/code-premiere-connexion" 2>/dev/null || true)
   echo
   echo "================================================================================"
   echo " VM Factory $VERSION est prêt dans le conteneur $CTID."
@@ -122,13 +131,13 @@ if [ "${1:-}" = "--mettre-a-jour" ]; then
   [[ $CTID =~ ^[0-9]+$ ]] || die "indiquez le numéro du conteneur : --mettre-a-jour 120"
   pct status "$CTID" >/dev/null 2>&1 || die "conteneur $CTID introuvable sur ce nœud."
   pct status "$CTID" | grep -q running || { step "Démarrage du conteneur $CTID"; pct start "$CTID"; sleep 3; }
-  ct test -x "$OPT/vmf-serveur" || die "le conteneur $CTID ne contient pas VM Factory ($OPT/vmf-serveur)."
+  ctq test -x "$OPT/vmf-serveur" || die "le conteneur $CTID ne contient pas VM Factory ($OPT/vmf-serveur)."
   step "Mise à jour de VM Factory vers $VERSION (données gardées : comptes, serveurs, dispositions)"
   ct systemctl stop vmfactory
   push_files
   ct systemctl start vmfactory
   wait_service
-  IP=$(ct hostname -I 2>/dev/null | awk '{print $1}')
+  IP=$(ctq hostname -I 2>/dev/null | awk '{print $1}')
   show_access "$IP"
   exit 0
 fi
@@ -261,7 +270,7 @@ pct start "$CTID"
 echo "Attente du réseau…"
 ok=0
 for i in $(seq 1 30); do
-  if ct ping -c 1 -W 1 "$GW" >/dev/null 2>&1; then ok=1; break; fi
+  if ctq ping -c 1 -W 1 "$GW" >/dev/null 2>&1; then ok=1; break; fi
   sleep 1
 done
 if [ "$ok" != 1 ]; then
@@ -276,10 +285,15 @@ if [ "$ok" != 1 ]; then
 fi
 
 step "Fuseau horaire (celui du nœud)"
-TZ_NODE=$(cat /etc/timezone 2>/dev/null || timedatectl show -p Timezone --value 2>/dev/null || echo Etc/UTC)
-ct ln -sf "/usr/share/zoneinfo/$TZ_NODE" /etc/localtime
-ct bash -c "echo '$TZ_NODE' > /etc/timezone"
-echo "$TZ_NODE"
+TZ_NODE=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+[ -n "$TZ_NODE" ] || TZ_NODE=$(cat /etc/timezone 2>/dev/null || true)
+[ -n "$TZ_NODE" ] || TZ_NODE=Etc/UTC
+if ctq test -e "/usr/share/zoneinfo/$TZ_NODE" && ctq ln -sf "/usr/share/zoneinfo/$TZ_NODE" /etc/localtime \
+   && ctq bash -c "echo '$TZ_NODE' > /etc/timezone"; then
+  echo "$TZ_NODE"
+else
+  echo "ATTENTION : fuseau horaire « $TZ_NODE » non réglé dans le conteneur (heures affichées en UTC). L'installation continue."
+fi
 
 step "Mises à jour de Debian dans le conteneur (quelques minutes)"
 if ct bash -c "export DEBIAN_FRONTEND=noninteractive; apt-get update -q && apt-get -y -q full-upgrade && apt-get -y -q install unattended-upgrades && printf 'APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n' > /etc/apt/apt.conf.d/20auto-upgrades"; then
