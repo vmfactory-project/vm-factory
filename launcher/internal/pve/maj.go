@@ -130,8 +130,17 @@ func (c *Client) AgentOS(vmid int) (id, pretty string, err error) {
 
 // agentRun lance un script FIXE de ce fichier dans la VM et attend sa fin. Renvoie le code de sortie et la sortie.
 func (c *Client) agentRun(vmid int, script string, timeout time.Duration) (int, string, error) {
-	data, err := c.call(http.MethodPost, c.qemu(vmid)+"/agent/exec",
-		url.Values{"command": {"/bin/sh", "-c", script}})
+	// Juste après un démarrage, l'agent répond déjà au « ping » mais peut encore laisser une commande sans réponse
+	// (« got timeout ») le temps que la VM finisse de démarrer : on réessaie quelques fois avant d'abandonner.
+	var data []byte
+	var err error
+	for try := 1; ; try++ {
+		data, err = c.call(http.MethodPost, c.qemu(vmid)+"/agent/exec", url.Values{"command": {"/bin/sh", "-c", script}})
+		if err == nil || try == 5 || !agentBusy(err) {
+			break
+		}
+		time.Sleep(3 * c.Wait)
+	}
 	if err != nil {
 		return 0, "", err
 	}
@@ -164,6 +173,12 @@ func (c *Client) agentRun(vmid int, script string, timeout time.Duration) (int, 
 		}
 		time.Sleep(c.Wait)
 	}
+}
+
+// agentBusy : l'agent invité n'a pas (encore) répondu à temps — erreur passagère, à réessayer.
+func agentBusy(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "got timeout") || strings.Contains(m, "QEMU guest agent is not running")
 }
 
 // checkAgent : garde-fou puis vérification que l'agent répond et que le système a apt.

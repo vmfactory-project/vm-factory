@@ -218,9 +218,11 @@ func (s *Server) updatesAction(w http.ResponseWriter, r *http.Request, account s
 				snap = pve.SnapshotName(time.Now())
 			}
 			info, err := mc.Upgrade(f.VMID, snap, step)
-			if err == nil && started {
+			if started { // rééteinte même en cas d'échec : elle était éteinte avant
 				step("arrêt de la VM (rallumée pour la mise à jour)")
-				err = main.Stop(f.VMID)
+				if e := main.Stop(f.VMID); err == nil {
+					err = e
+				}
 				info.Reboot = false // éteinte : le nouveau noyau sera pris au prochain démarrage
 			}
 			if info.Checked.IsZero() {

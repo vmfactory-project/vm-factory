@@ -64,6 +64,9 @@ type Fake struct {
 	// AgentRestart : l'agent invité « redémarre » pendant la mise à jour (il est lui-même mis à jour) : la première
 	// lecture d'état échoue, comme sur une vraie VM Debian (« PID does not exist »).
 	AgentRestart bool
+	// ExecTimeouts : nombre de prochaines commandes de l'agent qui restent sans réponse (« got timeout »), comme
+	// juste après le démarrage d'une vraie VM.
+	ExecTimeouts int
 	vms          map[int]*VM
 	hidden       map[int]bool
 	backedUp     map[int]int // numéros pris par des VM invisibles pour le jeton (cas réel : VM hors pool)
@@ -347,6 +350,11 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 	case what == "agent/get-osinfo":
 		reply(w, map[string]interface{}{"result": map[string]string{"id": "debian", "pretty-name": "Debian GNU/Linux 13 (trixie)"}})
 	case what == "agent/exec" && r.Method == http.MethodPost:
+		if f.ExecTimeouts > 0 {
+			f.ExecTimeouts--
+			fail(w, 500, fmt.Sprintf("VM %d qga command 'guest-exec' failed - got timeout", id))
+			return
+		}
 		cmd := strings.Join(r.PostForm["command"], " ")
 		pid := 1000 + len(f.execs)
 		switch {

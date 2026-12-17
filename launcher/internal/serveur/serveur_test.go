@@ -835,6 +835,7 @@ func TestUpdates(t *testing.T) {
 	if w := req("POST", "/api/maj/action", `{"srv":"demo","vmid":8001,"action":"verifier"}`); w.Code != 400 {
 		t.Fatalf("VM éteinte vérifiée sans l'allumer : %d", w.Code)
 	}
+	fake.ExecTimeouts = 1 // juste après le démarrage, la première commande de l'agent reste sans réponse : réessayée
 	if w := req("POST", "/api/maj/action", `{"srv":"demo","vmid":8001,"action":"verifier","allumer":true}`); w.Code != 200 {
 		t.Fatalf("vérifier une VM éteinte : %d %s", w.Code, w.Body.String())
 	}
