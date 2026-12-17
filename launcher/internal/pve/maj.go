@@ -11,6 +11,7 @@ package pve
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -49,6 +50,35 @@ rc=$?
 [ -f /var/run/reboot-required ] && echo VMF-REDEMARRER
 exit $rc`
 )
+
+// La mise à jour tourne DÉTACHÉE de l'agent invité : quand apt met à jour qemu-guest-agent lui-même, l'agent
+// redémarre et arrêtait avec lui l'apt qu'il avait lancé (constaté le 17/12 : dpkg interrompu au milieu). Elle est
+// donc lancée comme un service à part (systemd-run, sinon setsid), avec son journal et son code de sortie dans
+// MajDir ; VM Factory relit ces fichiers, et attend simplement que l'agent revienne s'il redémarre entre-temps.
+const MajDir = "/var/lib/vmfactory-maj"
+
+// startUpgradeScript : écrit le script de mise à jour dans la VM et le lance comme service détaché (unit : nom unique).
+func startUpgradeScript(unit string) string {
+	return `# VMF-LANCER-MAJ
+command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
+d=` + MajDir + `
+mkdir -p "$d" && rm -f "$d/fin" "$d/journal" || exit 4
+cat > "$d/maj.sh" <<'VMF_FIN_DU_SCRIPT'
+` + upgradeScript + `
+VMF_FIN_DU_SCRIPT
+run="sh $d/maj.sh > $d/journal 2>&1; echo \$? > $d/fin"
+if command -v systemd-run >/dev/null 2>&1 && systemd-run --unit=` + unit + ` --collect --quiet /bin/sh -c "$run" 2>/dev/null; then
+  :
+else
+  setsid nohup /bin/sh -c "$run" >/dev/null 2>&1 </dev/null &
+fi
+echo VMF-LANCE`
+}
+
+// statusScript : fin de la mise à jour détachée ? « VMF-FIN <code> » puis la fin du journal, sinon « VMF-EN-COURS ».
+const statusScript = `# VMF-ETAT-MAJ
+d=` + MajDir + `
+if [ -f "$d/fin" ]; then echo "VMF-FIN $(cat "$d/fin")"; tail -n 200 "$d/journal"; else echo VMF-EN-COURS; fi`
 
 // Durées maximales : vérification (apt-get update) et mise à jour complète.
 const (
@@ -175,7 +205,7 @@ func (c *Client) Upgrade(vmid int, snapshot string, step func(string)) (UpdateIn
 		}
 	}
 	step("apt-get update puis upgrade dans la VM (plusieurs minutes)")
-	code, out, err := c.agentRun(vmid, upgradeScript, upgradeTimeout)
+	code, out, err := c.upgradeDetached(vmid)
 	info.Log = tail(out, 15)
 	if err != nil {
 		return info, err
@@ -191,6 +221,46 @@ func (c *Client) Upgrade(vmid int, snapshot string, step func(string)) (UpdateIn
 		return info, fmt.Errorf("apt-get upgrade en échec (code %d) : voir le journal", code)
 	}
 	return info, nil
+}
+
+// upgradeDetached lance la mise à jour hors de l'agent invité puis attend sa fin en relisant son état. Une erreur de
+// l'agent pendant l'attente (il redémarre parce qu'apt le met à jour) n'arrête rien : on réessaie.
+func (c *Client) upgradeDetached(vmid int) (int, string, error) {
+	unit := fmt.Sprintf("vmf-maj-%d", time.Now().UnixNano())
+	code, out, err := c.agentRun(vmid, startUpgradeScript(unit), checkTimeout)
+	if err != nil {
+		return 0, "", err
+	}
+	if !strings.Contains(out, "VMF-LANCE") {
+		if strings.Contains(out, "VMF-SANS-APT") {
+			return code, out, nil
+		}
+		return 0, out, fmt.Errorf("mise à jour non lancée dans la VM (code %d)", code)
+	}
+	end := time.Now().Add(upgradeTimeout)
+	var lastErr error
+	for time.Now().Before(end) {
+		time.Sleep(c.Wait)
+		_, st, err := c.agentRun(vmid, statusScript, time.Minute)
+		if err != nil { // agent en cours de redémarrage : la mise à jour, elle, continue
+			lastErr = err
+			continue
+		}
+		lines := strings.SplitN(st, "\n", 2)
+		if first := strings.TrimSpace(lines[0]); strings.HasPrefix(first, "VMF-FIN ") {
+			rc, _ := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(first, "VMF-FIN ")))
+			rest := ""
+			if len(lines) > 1 {
+				rest = lines[1]
+			}
+			return rc, rest, nil
+		}
+	}
+	msg := fmt.Sprintf("toujours en cours dans la VM après %s : journal dans %s/journal (console de la VM)", upgradeTimeout, MajDir)
+	if lastErr != nil {
+		msg += " ; dernière erreur de l'agent : " + lastErr.Error()
+	}
+	return 0, "", errors.New(msg)
 }
 
 // SnapshotName : nom d'instantané autorisé par Proxmox (lettre en tête, 40 caractères au plus).

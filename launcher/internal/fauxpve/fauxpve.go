@@ -29,9 +29,10 @@ type VM struct {
 	cdrom    string
 	changed  time.Time // dernier changement d'état, et état d'avant (retard de /cluster/resources)
 	previous string
-	pending  []string // paquets à mettre à jour (simulés)
-	reboot   bool     // redémarrage demandé après une mise à jour du noyau
-	snaps    []string // instantanés
+	pending  []string  // paquets à mettre à jour (simulés)
+	reboot   bool      // redémarrage demandé après une mise à jour du noyau
+	snaps    []string  // instantanés
+	majStart time.Time // mise à jour détachée en cours (2g.10) : début ; zéro = aucune
 }
 
 // exec : une commande lancée par l'agent invité (agent/exec), terminée après « dure ».
@@ -40,6 +41,8 @@ type exec struct {
 	start time.Time
 	dure  time.Duration
 	upg   bool
+	out   string // réponse immédiate (lancement et état de la mise à jour détachée)
+	lost  bool   // l'agent a redémarré depuis : exec-status échoue
 }
 
 type task struct {
@@ -58,16 +61,19 @@ type Fake struct {
 	majAuth   string // jeton de mise à jour accepté (seul autorisé à lancer des commandes dans les VM)
 	execs     map[int]*exec
 	ExecTime  time.Duration // durée simulée d'une mise à jour dans la VM
-	vms       map[int]*VM
-	hidden    map[int]bool
-	backedUp  map[int]int // numéros pris par des VM invisibles pour le jeton (cas réel : VM hors pool)
-	isos      map[string]int
-	tasks     []task
-	start     time.Time
-	user      string
-	AgentIP   time.Duration // délai avant que l'agent invité donne une adresse après le démarrage
-	AgentDone time.Duration // délai avant que l'agent VM Factory ait fini sa configuration
-	Lag       time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
+	// AgentRestart : l'agent invité « redémarre » pendant la mise à jour (il est lui-même mis à jour) : la première
+	// lecture d'état échoue, comme sur une vraie VM Debian (« PID does not exist »).
+	AgentRestart bool
+	vms          map[int]*VM
+	hidden       map[int]bool
+	backedUp     map[int]int // numéros pris par des VM invisibles pour le jeton (cas réel : VM hors pool)
+	isos         map[string]int
+	tasks        []task
+	start        time.Time
+	user         string
+	AgentIP      time.Duration // délai avant que l'agent invité donne une adresse après le démarrage
+	AgentDone    time.Duration // délai avant que l'agent VM Factory ait fini sa configuration
+	Lag          time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
 	// Comptes et droits (droits.go)
 	roles       map[string]map[string]bool
 	users       map[string]bool
@@ -342,12 +348,31 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		reply(w, map[string]interface{}{"result": map[string]string{"id": "debian", "pretty-name": "Debian GNU/Linux 13 (trixie)"}})
 	case what == "agent/exec" && r.Method == http.MethodPost:
 		cmd := strings.Join(r.PostForm["command"], " ")
+		pid := 1000 + len(f.execs)
+		switch {
+		case strings.Contains(cmd, "VMF-LANCER-MAJ"): // lancement détaché : rend la main tout de suite
+			v.majStart = now
+			f.execs[pid] = &exec{vmid: id, start: now, out: "VMF-LANCE\n"}
+			reply(w, map[string]int{"pid": pid})
+			return
+		case strings.Contains(cmd, "VMF-ETAT-MAJ"):
+			e := &exec{vmid: id, start: now, out: "VMF-EN-COURS\n"}
+			if f.AgentRestart && !v.majStart.IsZero() && now.Sub(v.majStart) < f.ExecTime {
+				e.lost = true // l'agent a redémarré : ce numéro de commande n'existe plus
+			}
+			if !v.majStart.IsZero() && now.Sub(v.majStart) >= f.ExecTime {
+				e.out = "VMF-FIN 0\n" + f.upgradeLog(v)
+				v.majStart = time.Time{}
+			}
+			f.execs[pid] = e
+			reply(w, map[string]int{"pid": pid})
+			return
+		}
 		upg := strings.Contains(cmd, "VMF-METTRE-A-JOUR")
 		if !upg && !strings.Contains(cmd, "VMF-VERIFIER") {
 			fail(w, 500, "commande inattendue")
 			return
 		}
-		pid := 1000 + len(f.execs)
 		e := &exec{vmid: id, start: now, dure: time.Second, upg: upg}
 		if upg {
 			e.dure = f.ExecTime
@@ -357,8 +382,12 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 	case what == "agent/exec-status":
 		pid, _ := strconv.Atoi(r.Form.Get("pid"))
 		e := f.execs[pid]
-		if e == nil || e.vmid != id {
-			fail(w, 500, "no such pid")
+		if e == nil || e.vmid != id || e.lost {
+			fail(w, 500, "Agent error: PID does not exist")
+			return
+		}
+		if e.out != "" {
+			reply(w, map[string]interface{}{"exited": 1, "exitcode": 0, "out-data": e.out})
 			return
 		}
 		if now.Sub(e.start) < e.dure {
@@ -367,15 +396,7 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		}
 		var out strings.Builder
 		if e.upg {
-			out.WriteString("Lecture des listes de paquets...\n")
-			for _, p := range v.pending {
-				fmt.Fprintf(&out, "Paramétrage de %s ...\n", p)
-				if strings.HasPrefix(p, "linux-image") {
-					v.reboot = true
-				}
-			}
-			fmt.Fprintf(&out, "%d mis à jour, 0 nouvellement installés, 0 à enlever et 0 non mis à jour.\n", len(v.pending))
-			v.pending = nil
+			out.WriteString(f.upgradeLog(v))
 		} else {
 			for _, p := range v.pending {
 				out.WriteString("VMF-PAQUET " + p + "\n")
@@ -456,4 +477,22 @@ func (f *Fake) CDROM(id int) string {
 		return v.cdrom
 	}
 	return ""
+}
+
+// upgradeLog : journal simulé d'une mise à jour, qui vide la liste des paquets en attente.
+func (f *Fake) upgradeLog(v *VM) string {
+	var out strings.Builder
+	out.WriteString("Lecture des listes de paquets...\n")
+	for _, p := range v.pending {
+		fmt.Fprintf(&out, "Paramétrage de %s ...\n", p)
+		if strings.HasPrefix(p, "linux-image") {
+			v.reboot = true
+		}
+	}
+	fmt.Fprintf(&out, "%d mis à jour, 0 nouvellement installés, 0 à enlever et 0 non mis à jour.\n", len(v.pending))
+	v.pending = nil
+	if v.reboot {
+		out.WriteString("VMF-REDEMARRER\n")
+	}
+	return out.String()
 }

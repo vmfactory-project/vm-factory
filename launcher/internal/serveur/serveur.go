@@ -105,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/ajouter", s.api(true, s.addServer))
 	mux.HandleFunc("/api/serveurs/retirer", s.api(true, s.removeServer))
 	mux.HandleFunc("/api/serveurs/lecture-seule", s.api(true, s.readOnlySet))
+	mux.HandleFunc("/api/serveurs/plage", s.api(true, s.rangeSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	return securityHeaders(mux)
 }
@@ -437,7 +438,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	c.LiveStatus(guests, 3*time.Second)
 	ips := c.PoolIPs(guests, 4*time.Second)
 	busy := s.Jobs.Busy(p.ID)
-	vms, models := []vmRow{}, []vmRow{}
+	vms, models, outside := []vmRow{}, []vmRow{}, []vmRow{}
 	for _, g := range guests {
 		if g.Pool != cfg.Pool || !c.OnNode(g) { // cluster : seulement les VM du nœud de ce serveur
 			continue
@@ -450,6 +451,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 				l.Family = f
 			}
 			models = append(models, l)
+		} else if g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax {
+			// VM du pool hors de la plage de VM Factory : seulement présentée (VM Factory n'y touche pas)
+			outside = append(outside, vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status})
 		} else {
 			vms = append(vms, l)
 		}
@@ -468,6 +472,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 		"version":      version,
 		"stockage":     stor,
 		"vms":          vms,
+		"hors_plage":   outside,
 		"modeles":      models,
 		"taches":       tasks,
 		"erreurs":      errs,

@@ -785,6 +785,23 @@ func TestUpdates(t *testing.T) {
 	if i, _ := s.majs().get("demo", 8000); len(i.Packages) != 0 || !i.Reboot || !strings.Contains(i.Log, "3 mis à jour") {
 		t.Fatalf("état après mise à jour : %+v", i)
 	}
+	// Plage réduite : la VM 8000 en sort, n'est plus que présentée (hors_plage) et VM Factory refuse d'y toucher
+	if w := req("POST", "/api/serveurs/plage", `{"srv":"demo","min":8001,"max":8999}`); w.Code != 200 {
+		t.Fatalf("plage : %d %s", w.Code, w.Body.String())
+	}
+	if w := req("GET", "/api/tableau?srv=demo", ""); !strings.Contains(w.Body.String(), `"hors_plage":[{"vmid":8000`) {
+		t.Fatalf("VM hors plage : %s", w.Body.String())
+	}
+	if w := req("POST", "/api/serveurs/plage", `{"srv":"demo","min":9000,"max":8000}`); w.Code != 400 {
+		t.Fatalf("plage à l'envers acceptée : %d", w.Code)
+	}
+	if w := req("POST", "/api/serveurs/plage", `{"srv":"demo","min":8000,"max":8999}`); w.Code != 200 {
+		t.Fatalf("plage rétablie : %d", w.Code)
+	}
+	main = s.Servers[0].Client
+	// À partir d'ici, l'agent invité « redémarre » pendant chaque mise à jour (il est lui-même mis à jour) : la mise
+	// à jour, détachée de l'agent, continue et VM Factory relit son résultat (bug du 17/12 : apt interrompu)
+	fake.AgentRestart = true
 	// VM éteinte : refusée sans « allumer » ; avec, elle est démarrée, mise à jour, puis rééteinte
 	if w := req("POST", "/api/maj/action", `{"srv":"demo","vmid":8001,"action":"mettre-a-jour"}`); w.Code != 400 {
 		t.Fatalf("VM éteinte mise à jour sans l'allumer : %d", w.Code)

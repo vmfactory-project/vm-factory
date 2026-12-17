@@ -84,3 +84,38 @@ func (s *Server) readOnlySet(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	writeJSON(w, s.rights(p, false))
 }
+
+// rangeSet : POST /api/serveurs/plage {srv, min, max} — change la plage de numéros de VM Factory sur ce serveur.
+// Les VM du pool qui entrent dans la plage passent sous le contrôle de VM Factory (démarrer, supprimer…) ; celles qui
+// en sortent ne sont plus que présentées. Rien n'est modifié sur Proxmox : seul le fichier du serveur change.
+func (s *Server) rangeSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		Min    int    `json:"min"`
+		Max    int    `json:"max"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	if f.Min < 100 || f.Max < f.Min || f.Max > 999999999 {
+		writeErr(w, http.StatusBadRequest, "plage invalide : un début d'au moins 100 et une fin au moins égale au début (ex. 8000 à 8999)")
+		return
+	}
+	if len(s.Jobs.Busy(p.ID)) > 0 {
+		writeErr(w, http.StatusConflict, "une opération est en cours sur ce serveur : attendez la fin avant de changer la plage")
+		return
+	}
+	cfg := p.Client.Config()
+	cfg.VMIDMin, cfg.VMIDMax = f.Min, f.Max
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}

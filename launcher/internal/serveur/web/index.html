@@ -175,6 +175,13 @@
   label { display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--sub); }
   /* « ? » d'aide : rond, pas cliquable ; l'explication s'ouvre au survol (ou au clavier, par la touche Tab) */
   .lblrow { display:flex; align-items:center; gap:6px; }
+  /* VM du pool hors de la plage : repliées sous la liste, seulement présentées */
+  .outbox { margin-top:8px; border-top:1px solid var(--line); padding-top:10px; }
+  .outbox summary { cursor:pointer; color:var(--sub); font-size:13px; }
+  .outbox .orow { display:flex; gap:12px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .outbox .orow .mono { color:var(--mute); width:60px; } .outbox .orow .nm { flex:1; }
+  .outrange { margin-top:10px; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-start; }
+  .outrange input { width:110px; }
   /* fenêtre Droits : ce que le jeton permet, une ligne par action */
   .rglist { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px 16px; font-size:12.5px; color:var(--sub); margin:0 0 12px; }
   .rglist .t { grid-column:1 / -1; color:var(--ink); font-weight:600; margin-bottom:2px; }
@@ -319,6 +326,12 @@
         <div id="alerts" style="display:flex; flex-direction:column; gap:8px"></div>
         <div class="vm hd" id="vmHead" aria-hidden="true"><span class="c-name">VM</span><span class="c-state">État</span><span class="c-ip">Adresse</span></div>
         <div id="vmList" role="list"></div>
+        <details id="outBox" class="outbox" hidden>
+          <summary id="outN"></summary>
+          <p class="small mute" style="margin:6px 0">VM Factory les présente seulement, sans y toucher. Pour lui en confier une, élargissez la plage pour qu'elle contienne son numéro.</p>
+          <div id="outList"></div>
+          <div class="row outrange"><span class="small">Plage de VM Factory</span><input id="plMin" type="number" min="100" aria-label="Début de la plage"><span class="small">à</span><input id="plMax" type="number" min="100" aria-label="Fin de la plage"><button class="btn sm" type="button" id="plSave">Modifier la plage</button><span id="plErr" class="small" style="color:var(--bad)"></span></div>
+        </details>
       </section>
       <!-- Mises à jour des VM du pool (2d.4) -->
       <section class="card" id="majCard" data-block="maj" hidden>
@@ -846,6 +859,7 @@ function renderVMs(d) {
       el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : (on && !job ? "en attente…" : "—")),
       el("div", { class: "acts" }, cons, power, del)));
   }
+  renderOutside(d);
   // Droits action par action (lus dans la même réponse de Proxmox) : seul ce que le jeton ne peut pas faire est grisé
   for (const b of box.querySelectorAll("button.act")) {
     const del = b.classList.contains("danger");
@@ -1412,6 +1426,25 @@ function vmfAccount() {
   return !u || u === "vmfactory@pve" || /^vmfactory-.+@pve$/.test(u);
 }
 let R = {};
+// VM du pool hors de la plage : numéro, nom et état seulement ; la plage se change ici.
+function renderOutside(d) {
+  const out = d.hors_plage || [];
+  $("outBox").hidden = !out.length;
+  $("outN").textContent = "VM du pool hors de la plage de VM Factory (" + out.length + ")";
+  $("outList").replaceChildren(...out.map((v) => el("div", { class: "orow" }, el("span", { class: "mono" }, String(v.vmid)),
+    el("span", { class: "nm" }, v.nom), stateCell(v.etat === "running" ? "Allumée" : "Éteinte", v.etat === "running" ? "on" : "", null))));
+  const [a, b] = (d.serveur.plage || "").split("–");
+  if (!$("plMin").dataset.edit) { $("plMin").value = a || ""; $("plMax").value = b || ""; }
+}
+for (const id of ["plMin", "plMax"]) $(id).addEventListener("input", () => { $("plMin").dataset.edit = "1"; });
+$("plSave").addEventListener("click", async () => {
+  $("plErr").textContent = ""; $("plSave").disabled = true;
+  try {
+    await api("/api/serveurs/plage", { srv: current.id, min: Number($("plMin").value), max: Number($("plMax").value) });
+    delete $("plMin").dataset.edit; refresh();
+  } catch (e) { $("plErr").textContent = e.message; }
+  finally { $("plSave").disabled = false; }
+});
 function lock(node, locked, msg) { node.classList.toggle("locked", locked); node.title = locked ? msg : ""; }
 function lockButton(b, msg) { b.disabled = true; b.dataset.lock = "1"; if (b.parentElement) b.parentElement.title = msg; }
 function applyRights(r) {

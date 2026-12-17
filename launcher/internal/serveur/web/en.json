@@ -447,9 +447,22 @@
 "Créer des VM": "Create VMs",
 "Mettre à jour les VM": "Update VMs",
 "Sauvegarder les VM": "Back up VMs",
-"Lire tout le serveur (audit complet)": "Read the whole server (full audit)"
+"Lire tout le serveur (audit complet)": "Read the whole server (full audit)",
+"VM Factory les présente seulement, sans y toucher. Pour lui en confier une, élargissez la plage pour qu'elle contienne son numéro.": "VM Factory only shows them, without touching them. To hand one over to it, widen the range so that it contains its number.",
+"Plage de VM Factory": "VM Factory range",
+"à": "to",
+"Modifier la plage": "Change the range",
+"Début de la plage": "Range start",
+"Fin de la plage": "Range end",
+"plage invalide : un début d'au moins 100 et une fin au moins égale au début (ex. 8000 à 8999)": "invalid range: a start of at least 100 and an end at least equal to the start (e.g. 8000 to 8999)",
+"une opération est en cours sur ce serveur : attendez la fin avant de changer la plage": "an operation is running on this server: wait for it to finish before changing the range"
 },
 "patterns": [
+[
+"^VM du pool hors de la plage de VM Factory \\((\\d+)\\)$",
+"Pool VMs outside the VM Factory range ($1)",
+""
+],
 [
 "^Ce que ce jeton permet sur le pool (.*)$",
 "What this token allows on the pool $1",
