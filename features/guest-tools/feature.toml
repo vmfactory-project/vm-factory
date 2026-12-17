@@ -1,0 +1,9 @@
+name = "Outils invités de l'hyperviseur"
+name_en = "Hypervisor guest tools"
+description = "Installe les Guest Additions (VirtualBox) ou les VMware Tools au premier démarrage : copier-coller, taille d'écran automatique, arrêt propre. Ajoutée d'office aux VM Windows."
+description_en = "Installs the Guest Additions (VirtualBox) or VMware Tools at first start: copy-paste, automatic screen size, clean shutdown. Added automatically to Windows VMs."
+# Ajoutée automatiquement par le lanceur (cachée dans l'interface), y compris en NAT/DHCP.
+auto = true
+any_network = true
+# Le lanceur attache l'ISO des outils fournie par l'hyperviseur installé sur le PC (second CD de la VM).
+# Les images Windows restent neutres : un seul .vmdk pour VirtualBox et VMware.

@@ -1,0 +1,164 @@
+package serveur
+
+// Nœuds d'un cluster Proxmox et serveurs en lecture seule (étape 2f.8).
+//
+// Dans un cluster, les comptes Proxmox, leurs jetons et leurs droits sont communs à tous les nœuds. Avec un seul
+// compte vmfactory@pve, ajouter un deuxième nœud recréait le jeton (le premier serveur ne se connectait plus) et
+// ses droits s'appliquaient aux deux nœuds. Désormais, chaque nœud d'un cluster a SON compte
+// (vmfactory-<nœud>@pve, voir pve.AccountFor), avec son jeton et ses propres droits : chaque serveur de la page
+// s'administre à part. Un Proxmox seul garde vmfactory@pve.
+//
+// La « lecture seule » est en plus appliquée par VM Factory lui-même, serveur par serveur
+// (POST /api/serveurs/lecture-seule) : les fonctions qui écrivent sont refusées ici, et le client Proxmox de ce
+// serveur n'envoie plus que des lectures (pve.ErrReadOnly).
+
+import (
+	"fmt"
+	"net/http"
+	"path/filepath"
+
+	"vmfactory/launcher/internal/pve"
+)
+
+// sibling : un serveur déjà dans la page qui utilise ce même jeton (identifiant tokenID) et qu'accepte ce
+// Proxmox (même nœud déclaré sous une autre adresse, par exemple). Son jeton est réutilisé au lieu d'être recréé :
+// le recréer couperait ce serveur.
+func (s *Server) sibling(url, fp, tokenID string) (Proxmox, bool) {
+	for _, p := range s.list() {
+		c := p.Client.Config()
+		if c.TokenID == tokenID && c.TokenSecret != "" && pve.TokenWorks(url, fp, tokenID, c.TokenSecret) {
+			return p, true
+		}
+	}
+	return Proxmox{}, false
+}
+
+// storeConfig réécrit le fichier d'un serveur et remplace son client (droits relus au prochain appel).
+func (s *Server) storeConfig(id string, cfg pve.Config) (Proxmox, error) {
+	if s.DataDir != "" {
+		if err := pve.WriteConfig(filepath.Join(s.DataDir, "serveurs", id+".toml"), cfg); err != nil {
+			return Proxmox{}, err
+		}
+	}
+	c := pve.New(cfg)
+	s.replace(id, c)
+	s.forgetRights(id)
+	return Proxmox{ID: id, Client: c}, nil
+}
+
+// refuseReadOnly répond 403 et renvoie true si le serveur est en lecture seule.
+func (s *Server) refuseReadOnly(w http.ResponseWriter, p Proxmox) bool {
+	cfg := p.Client.Config()
+	if !cfg.ReadOnly {
+		return false
+	}
+	writeErr(w, http.StatusForbidden, "« "+cfg.Name+" » est en lecture seule : VM Factory n'y crée ni ne modifie aucune VM. "+
+		"Pour changer : menu des serveurs (en haut à gauche), « Lecture seule ».")
+	return true
+}
+
+// readOnlySet : POST /api/serveurs/lecture-seule {srv, actif} — active ou retire la lecture seule d'un serveur.
+func (s *Server) readOnlySet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		On     bool   `json:"actif"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	if f.On && len(s.Jobs.Busy(p.ID)) > 0 {
+		writeErr(w, http.StatusConflict, "une opération est en cours sur ce serveur : attendez la fin avant de le passer en lecture seule")
+		return
+	}
+	cfg := p.Client.Config()
+	cfg.ReadOnly = f.On
+	p, err := s.storeConfig(p.ID, cfg)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, s.rights(p, false))
+}
+
+// rangeSet : POST /api/serveurs/plage {srv, min, max} — change la plage de numéros de VM Factory sur ce serveur.
+// Les VM du pool qui entrent dans la plage passent sous le contrôle de VM Factory (démarrer, supprimer…) ; celles qui
+// en sortent ne sont plus que présentées. Rien n'est modifié sur Proxmox : seul le fichier du serveur change.
+func (s *Server) rangeSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		Min    int    `json:"min"`
+		Max    int    `json:"max"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	if f.Min < 100 || f.Max < f.Min || f.Max > 999999999 {
+		writeErr(w, http.StatusBadRequest, "plage invalide : un début d'au moins 100 et une fin au moins égale au début (ex. 8000 à 8999)")
+		return
+	}
+	if len(s.Jobs.Busy(p.ID)) > 0 {
+		writeErr(w, http.StatusConflict, "une opération est en cours sur ce serveur : attendez la fin avant de changer la plage")
+		return
+	}
+	cfg := p.Client.Config()
+	cfg.VMIDMin, cfg.VMIDMax = f.Min, f.Max
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// adoptSet : POST /api/serveurs/adopter {srv, vmid, adopter} — confie (ou rend) une VM du pool hors de la plage à
+// VM Factory. Seul le fichier du serveur change ; la VM doit être dans le pool de ce serveur.
+func (s *Server) adoptSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		VMID   int    `json:"vmid"`
+		On     bool   `json:"adopter"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	cfg := p.Client.Config()
+	if f.On {
+		g, err := p.Client.Guest(f.VMID)
+		if err != nil || g.Pool != cfg.Pool || g.Template == 1 {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("la VM %d n'est pas une VM du pool %s : impossible de l'adopter", f.VMID, cfg.Pool))
+			return
+		}
+	}
+	keep := []int{}
+	for _, id := range cfg.Adopted {
+		if id != f.VMID {
+			keep = append(keep, id)
+		}
+	}
+	if f.On && !cfg.InScope(f.VMID) {
+		keep = append(keep, f.VMID)
+	}
+	cfg.Adopted = keep
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}

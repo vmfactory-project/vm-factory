@@ -1,0 +1,10 @@
+name = "Cockpit (administration web)"
+name_en = "Cockpit (web administration)"
+description = "Installe Cockpit : administration du serveur depuis un navigateur (services, journaux, stockage, réseau, pare-feu, SELinux, terminal), sur le port 9090."
+description_en = "Installs Cockpit: server administration from a web browser (services, logs, storage, network, firewall, SELinux, terminal), on port 9090."
+version = "1.0"
+duration = "1 à 2 min"
+# Écrit pour AlmaLinux (dnf, firewalld) et Debian (apt) : aucun dépôt externe
+families = ["redhat", "debian"]
+message = "Cockpit est installé : https://{ip}:9090, compte de la VM (labo / P@ssw0rd par défaut). Le navigateur signale un certificat non reconnu : c'est normal (certificat propre à la VM), continuer."
+message_en = "Cockpit is installed: https://{ip}:9090, VM account (labo / P@ssw0rd by default). The browser warns about an unknown certificate: this is normal (the VM's own certificate), continue."

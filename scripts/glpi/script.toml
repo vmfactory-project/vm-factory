@@ -1,0 +1,32 @@
+name = "GLPI (gestion de parc et assistance)"
+name_en = "GLPI (IT asset management and helpdesk)"
+description = "Installe GLPI (dernière version officielle) et sa base MariaDB, prêt à l'emploi (pas d'assistant). Utilise le serveur web déjà présent (Nginx ou Apache), sinon installe Apache. GLPI devient le site principal de la VM."
+description_en = "Installs GLPI (latest official release) and its MariaDB database, ready to use (no wizard). Uses the web server already present (Nginx or Apache), otherwise installs Apache. GLPI becomes the VM's main site."
+version = "1.7"
+duration = "5 à 10 min"
+message = "GLPI est prêt : ouvrez http://{ip}/ depuis une VM du même réseau. Administrateur : {admin_user} / {admin_password}. Comptes de démonstration : tech/tech, normal/normal, post-only/postonly. Inventaire activé (sans authentification des agents, réseau de TP) : installez « Agent GLPI » sur les autres VM."
+message_en = "GLPI is ready: open http://{ip}/ from a VM on the same network. Administrator: {admin_user} / {admin_password}. Demo accounts: tech/tech, normal/normal, post-only/postonly. Inventory enabled (no agent authentication, lab network): install “GLPI agent” on the other VMs."
+
+[[param]]
+key = "admin_user"
+label = "Compte administrateur de GLPI (vide = labo ; le compte glpi est alors désactivé, sauf si vous saisissez glpi)"
+label_en = "GLPI administrator account (empty = labo; the glpi account is then disabled, unless you enter glpi)"
+default = "labo"
+
+[[param]]
+key = "admin_password"
+label = "Mot de passe de ce compte GLPI (vide = P@ssw0rd)"
+label_en = "Password of this GLPI account (empty = P@ssw0rd)"
+default = "P@ssw0rd"
+
+[[param]]
+key = "db_password"
+label = "Mot de passe de la base MariaDB (interne à GLPI, vide = P@ssw0rd)"
+label_en = "MariaDB database password (internal to GLPI, empty = P@ssw0rd)"
+default = "P@ssw0rd"
+
+[[param]]
+key = "version"
+label = "Version de GLPI (vide = la dernière)"
+label_en = "GLPI version (empty = latest)"
+default = ""

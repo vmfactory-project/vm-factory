@@ -1,0 +1,11 @@
+name = "Serveur DNS"
+name_en = "DNS server"
+description = "Serveur DNS faisant autorité sur une zone ; pfSense redirige cette zone vers lui, donc toutes les VM du labo la résolvent. Le reste est redirigé vers pfSense."
+description_en = "DNS server authoritative for a zone; pfSense forwards this zone to it, so every VM of the lab resolves it. Everything else is forwarded to pfSense."
+kinds = ["server"]   # pas sur un poste client (template « client », ex. Windows 11)
+
+[[param]]
+key = "zone"
+label = "Nom de la zone"
+label_en = "Zone name"
+default = "labo.internal"
