@@ -1,0 +1,15 @@
+name = "Ansible (machine de contrôle)"
+name_en = "Ansible (control node)"
+description = "Installe Ansible (ansible-core) pour automatiser la configuration des autres VM du labo par SSH. Prépare un dossier ~/ansible : inventaire, ansible.cfg et un premier playbook, et crée une clé SSH pour le compte de la VM."
+description_en = "Installs Ansible (ansible-core) to automate the configuration of the lab's other VMs over SSH. Prepares a ~/ansible folder: inventory, ansible.cfg and a first playbook, and creates an SSH key for the VM account."
+version = "1.1"
+duration = "1 à 3 min"
+families = ["redhat", "debian"]
+message = "Ansible est installé : dossier ~/ansible. Copier la clé vers chaque VM à gérer (ssh-copy-id labo@<adresse>), puis : cd ~/ansible && ansible lab -m ping && ansible-playbook ping.yml (en root : -b -K, mot de passe sudo du compte sur les VM gérées)"
+message_en = "Ansible is installed: ~/ansible folder. Copy the key to each VM to manage (ssh-copy-id labo@<address>), then: cd ~/ansible && ansible lab -m ping && ansible-playbook ping.yml (as root: -b -K, sudo password of the account on the managed VMs)"
+
+[[param]]
+key = "hosts"
+label = "Adresses des VM à gérer, séparées par des espaces (facultatif : modifiable ensuite dans ~/ansible/inventory.ini)"
+label_en = "Addresses of the VMs to manage, separated by spaces (optional: can be edited later in ~/ansible/inventory.ini)"
+default = ""

@@ -1,0 +1,8 @@
+name = "Outils d'administration (PuTTY, WinSCP, Notepad++, 7-Zip, Wireshark)"
+name_en = "Admin tools (PuTTY, WinSCP, Notepad++, 7-Zip, Wireshark)"
+description = "Installe les outils courants d'un poste d'administration par le gestionnaire de paquets Chocolatey. Pour capturer avec Wireshark, installer en plus Npcap à la main (npcap.com)."
+description_en = "Installs the usual tools of an admin workstation with the Chocolatey package manager. To capture with Wireshark, also install Npcap by hand (npcap.com)."
+version = "1.1"
+duration = "3 à 6 min"
+message = "Outils installés : PuTTY, WinSCP, Notepad++, 7-Zip et Wireshark (menu Démarrer). Pour capturer avec Wireshark : installer Npcap depuis npcap.com."
+message_en = "Tools installed: PuTTY, WinSCP, Notepad++, 7-Zip and Wireshark (Start menu). To capture with Wireshark: install Npcap from npcap.com."

@@ -1,0 +1,32 @@
+id = "debian-cli"
+name = "Debian 13 – serveur (ligne de commande)"
+name_en = "Debian 13 – server (command line)"
+description = "Debian 13 minimal, sans interface graphique, SSH activé."
+description_en = "Minimal Debian 13, no graphical interface, SSH enabled."
+os = "linux"
+role = "endpoint"
+builder = "debian"
+user = "student"
+password = "student"
+notes = "Connexion : labo / P@ssw0rd (sudo et su - demandent ce mot de passe). Clavier AZERTY."
+notes_en = "Login: labo / P@ssw0rd (sudo and su - ask for this password). AZERTY keyboard."
+
+[hw]
+cpus = 1
+memory_mb = 1024
+disk_gb = 20
+nic_model = "e1000"
+max_nics = 1
+vbox_ostype = "Debian_64"
+vmware_guestos = "debian12-64"
+
+# Où trouver l'ISO : « listing » = le script lit le fichier SHA256SUMS du miroir et prend la dernière 13.x.
+# Nouvelle version majeure de Debian : changez le motif (debian-14…) ; quand Debian 14 sortira, « current » ne contiendra plus de 13.x.
+[iso]
+kind = "listing"
+base_url = "https://cdimage.debian.org/cdimage/release/current/amd64/iso-cd/"
+pattern = 'debian-13\.[0-9]+\.[0-9]+-amd64-netinst\.iso'
+
+# Variables transmises à builders/debian
+[build]
+preseed = "preseed.cfg"

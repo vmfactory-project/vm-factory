@@ -1,0 +1,10 @@
+name = "Compte de connexion"
+name_en = "Login account"
+description = "Crée le compte de connexion choisi dans le lanceur (par défaut labo / P@ssw0rd), administrateur de la machine. Linux : sudo demande son mot de passe, root reçoit ce même mot de passe (« su - ») et la session graphique n'est plus ouverte d'office. Ajoutée d'office."
+description_en = "Creates the login account chosen in the launcher (default labo / P@ssw0rd), as a local administrator. Linux: sudo asks for its password, root gets the same password (“su -”) and the desktop session is no longer opened automatically. Added automatically."
+# Linux : le compte est renommé par l'agent lui-même ; linux.sh retire « sudo sans mot de passe » et donne un mot de passe à root.
+auto = true
+any_network = true
+# Familles Linux prises en charge par linux.sh (sans « families », un script Linux est réservé à Debian) :
+# ce script ne fait appel à aucun gestionnaire de paquets, il convient à tous les Linux.
+families = ["debian", "ubuntu", "redhat"]

@@ -1,0 +1,33 @@
+name = "Zabbix (serveur de supervision)"
+name_en = "Zabbix (monitoring server)"
+description = "Installe le serveur Zabbix (dépôt officiel), son interface web sous Apache à l'adresse /zabbix, sa base MariaDB et l'agent de la machine. Prêt à l'emploi, sans assistant. Connexion : labo / P@ssw0rd (modifiable ci-dessous)."
+description_en = "Installs the Zabbix server (official repository), its web interface on Apache at /zabbix, its MariaDB database and the machine's agent. Ready to use, no wizard. Login: labo / P@ssw0rd (can be changed below)."
+version = "1.2"
+duration = "5 à 10 min"
+conflicts = ["nginx", "web-server"]   # Apache sur le port 80
+message = "Zabbix prêt : ouvrez http://{ip}/zabbix/ (compte {admin_user} / {admin_password}). Sur les autres VM, installez « Agent Zabbix » avec l'adresse {ip}."
+message_en = "Zabbix ready: open http://{ip}/zabbix/ (account {admin_user} / {admin_password}). On the other VMs, install “Zabbix agent” with the address {ip}."
+
+[[param]]
+key = "admin_user"
+label = "Compte administrateur de Zabbix (vide = labo ; remplace le compte Admin, à la première installation)"
+label_en = "Zabbix administrator account (empty = labo; replaces the Admin account, on first installation)"
+default = "labo"
+
+[[param]]
+key = "admin_password"
+label = "Mot de passe de ce compte Zabbix (vide = P@ssw0rd)"
+label_en = "Password of this Zabbix account (empty = P@ssw0rd)"
+default = "P@ssw0rd"
+
+[[param]]
+key = "zabbix_version"
+label = "Version de Zabbix (vide = 8.0, version à support long)"
+label_en = "Zabbix version (empty = 8.0, long-term support)"
+default = "8.0"
+
+[[param]]
+key = "db_password"
+label = "Mot de passe de la base MariaDB (interne à Zabbix, vide = P@ssw0rd)"
+label_en = "MariaDB database password (internal to Zabbix, empty = P@ssw0rd)"
+default = "P@ssw0rd"

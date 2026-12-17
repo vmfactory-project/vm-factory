@@ -1,0 +1,16 @@
+name = "Agent GLPI (inventaire)"
+name_en = "GLPI agent (inventory)"
+description = "Installe l'agent GLPI officiel (dernière version), qui envoie l'inventaire de la machine au serveur GLPI indiqué, puis toutes les heures."
+description_en = "Installs the official GLPI agent (latest version), which sends the machine's inventory to the given GLPI server, then every hour."
+version = "1.1"
+families = ["debian", "redhat"]
+duration = "1 à 3 min"
+message = "Agent GLPI installé : inventaire envoyé à {server}. La machine apparaît dans GLPI, Parc > Ordinateurs."
+message_en = "GLPI agent installed: inventory sent to {server}. The machine appears in GLPI, Assets > Computers."
+
+[[param]]
+key = "server"
+label = "Adresse du serveur GLPI (ex. 10.10.10.20 ou http://10.10.10.20/)"
+label_en = "GLPI server address (e.g. 10.10.10.20 or http://10.10.10.20/)"
+default = ""
+required = true
