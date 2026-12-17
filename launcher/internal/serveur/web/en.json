@@ -474,7 +474,75 @@
 "Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas. Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés": "Only Debian or Ubuntu VMs whose guest agent is running can be checked and updated; containers cannot. A stopped VM keeps its last known state; “turn it on” starts it for the check or the update, then turns it off again. The snapshots",
 "Création impossible sur ce serveur : ce jeton ne peut ni envoyer le CD de réglages de la VM (Datastore.AllocateTemplate sur le stockage des ISO), ni écrire les réglages par l'agent invité (VM.GuestAgent.FileWrite).": "Creation impossible on this server: this token can neither send the VM's settings CD (Datastore.AllocateTemplate on the ISO storage) nor write the settings through the guest agent (VM.GuestAgent.FileWrite).",
 "Ce jeton ne peut pas envoyer le CD d'outils sur le stockage des ISO (Datastore.AllocateTemplate).": "This token cannot send the tools CD to the ISO storage (Datastore.AllocateTemplate).",
-"Créer des VM (réglages par l'agent invité, sans CD)": "Create VMs (settings through the guest agent, no CD)"
+"Créer des VM (réglages par l'agent invité, sans CD)": "Create VMs (settings through the guest agent, no CD)",
+": aucune commande sur votre PC. Les valeurs ci-dessous sont celles du serveur": ": no command on your PC. The values below are those of the server",
+"Sans Shell (interface web)": "Without Shell (web interface)",
+"Avec le Shell du nœud": "With the node Shell",
+"Pour un compte sans accès au Shell du nœud ni droit d'envoyer des ISO. La VM doit avoir": "For an account without access to the node Shell or the right to upload ISOs. The VM must have",
+"pendant sa préparation. La console de la VM ne permet souvent pas de coller : tapez les commandes.": "while it is being prepared. The VM console often does not allow pasting: type the commands.",
+"Il faut une ISO": "You need a",
+"sur un stockage du serveur (souvent déjà présente sur un stockage partagé). Vous la verrez à l'étape suivante, dans la liste « Image ISO ».": "ISO on a storage of the server (often already present on a shared storage). You will see it at the next step, in the “ISO image” list.",
+"Bouton": "Button",
+"Créer VM": "Create VM",
+"(en haut à droite), case": "(top right), with",
+"Avancé": "Advanced",
+"cochée. Onglet par onglet :": "checked. Tab by tab:",
+"Général": "General",
+"VM ID : un numéro libre": "VM ID: a free number",
+"hors": "outside",
+"de la plage": "the range",
+"; nom": "; name",
+"; pool": "; pool",
+"Système d'exploitation": "OS",
+"le stockage de l'ISO, puis l'ISO Debian 13 ; type Linux": "the ISO's storage, then the Debian 13 ISO; type Linux",
+"Système": "System",
+"machine": "machine",
+", BIOS": ", BIOS",
+"(pas d'EFI) ; cochez": "(no EFI); check",
+"Disques": "Disks",
+"bus": "bus",
+", stockage": ", storage",
+", 20 Go": ", 20 GB",
+"Processeur, mémoire": "CPU, memory",
+"2 cœurs, 2048 Mo": "2 cores, 2048 MB",
+"un": "a",
+"pont qui donne Internet": "bridge that gives Internet access",
+"à la VM (réseau de la box, ou VLAN prévu par l'établissement) ; modèle": "to the VM (home router network, or VLAN provided by the organisation); model",
+"Confirmation": "Confirm",
+"cochez « Démarrer après création »": "check “Start after created”",
+"). Notez son nom exact.": "). Note its exact name.",
+"Langue, pays, clavier": "Language, country, keyboard",
+"Nom de machine": "Hostname",
+"Domaine": "Domain",
+"vide": "empty",
+"provisoire, de votre choix": "temporary, of your choice",
+"Partitionnement": "Partitioning",
+"Non": "No",
+"Non ; miroir France,": "No; mirror France,",
+", sans mandataire": ", no proxy",
+"Logiciels": "Software",
+"serveur SSH": "SSH server",
+"Toujours dans la console : téléchargez VM Factory depuis GitHub, vérifiez, puis préparez l'image (la VM s'éteint seule ; ne la redémarrez plus ensuite) :": "Still in the console: download VM Factory from GitHub, check, then prepare the image (the VM shuts down by itself; do not start it again afterwards):",
+"Dans l'interface web, VM éteinte :": "In the web interface, VM stopped:",
+"Matériel": "Hardware",
+"> Lecteur CD/DVD > Éditer > « N'utiliser aucun média ». Puis clic droit sur la VM >": "> CD/DVD Drive > Edit > “Do not use any media”. Then right-click the VM >",
+"Convertir en modèle": "Convert to template",
+". Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Son nom doit contenir": ". The template appears in “Templates” at the next refresh. Its name must contain",
+"Méthode": "Method",
+"Instantané du disque seulement : revenir à un instantané efface l'état présent de la VM, qui repart éteinte.": "Disk snapshot only: going back to a snapshot erases the VM's present state, and the VM restarts stopped.",
+"Créer un instantané": "Take a snapshot",
+"Nom du nouvel instantané": "Name of the new snapshot",
+"Instantanés": "Snapshots",
+"Aucun instantané.": "No snapshot.",
+"Revenir": "Go back",
+"Instantané": "Snapshot",
+"Instantanés de la VM : créer, revenir en arrière, supprimer": "VM snapshots: take, go back, delete",
+"Cliquez encore : l'état présent de la VM sera perdu": "Click again: the VM's present state will be lost",
+"Remettre la VM dans cet état (confirmation demandée)": "Put the VM back in this state (confirmation asked)",
+"Création en cours…": "Creating…",
+"Retour en cours…": "Going back…",
+"Suppression en cours…": "Deleting…",
+"Instantanés des VM": "VM snapshots"
 },
 "patterns": [
 [
@@ -498,8 +566,13 @@
 ""
 ],
 [
-"^VM du pool hors de la plage de VM Factory \\((\\d+)\\)$",
-"Pool VMs outside the VM Factory range ($1)",
+"^Plage de VM Factory \\((.+)\\) · (\\d+) VM du pool hors de la plage$",
+"VM Factory range ($1) · $2 pool VMs outside the range",
+""
+],
+[
+"^Plage de VM Factory \\((.+)\\)$",
+"VM Factory range ($1)",
 ""
 ],
 [
@@ -831,6 +904,36 @@
 "(\\d),(\\d+) (?:Go|GB)\\b",
 "$1.$2 GB",
 "g"
+],
+[
+"^Instantanés de (.+)$",
+"Snapshots of $1",
+""
+],
+[
+"^instantané « (.+) » créé$",
+"snapshot “$1” taken",
+""
+],
+[
+"^instantané « (.+) » supprimé$",
+"snapshot “$1” deleted",
+""
+],
+[
+"^VM revenue à l'instantané « (.+) »$",
+"VM back to snapshot “$1”",
+""
+],
+[
+"^retour à l'instantané « (.+) »$",
+"going back to snapshot “$1”",
+""
+],
+[
+"^suppression de l'instantané « (.+) »$",
+"deleting snapshot “$1”",
+""
 ]
 ]
 }

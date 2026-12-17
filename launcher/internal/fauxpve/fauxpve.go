@@ -353,8 +353,14 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 	// que seul le jeton de mise à jour possède ; l'instantané exige VM.Snapshot (idem).
 	case strings.HasPrefix(what, "agent/") && (v.Status != "running" || now.Sub(v.booted) < f.AgentIP):
 		fail(w, 500, "QEMU guest agent is not running")
-	case (what == "agent/exec" || what == "agent/exec-status" || what == "snapshot") && !maj:
-		priv := map[bool]string{true: "VM.Snapshot", false: "VM.GuestAgent.Unrestricted"}[what == "snapshot"]
+	case what == "snapshot" && r.Method == http.MethodGet: // liste (VM.Audit suffit), « current » en dernier comme Proxmox
+		list := []map[string]interface{}{}
+		for i, n := range v.snaps {
+			list = append(list, map[string]interface{}{"name": n, "snaptime": 1700000000 + i, "description": ""})
+		}
+		reply(w, append(list, map[string]interface{}{"name": "current", "description": "You are here!"}))
+	case (what == "agent/exec" || what == "agent/exec-status" || strings.HasPrefix(what, "snapshot")) && !maj:
+		priv := map[bool]string{true: "VM.Snapshot", false: "VM.GuestAgent.Unrestricted"}[strings.HasPrefix(what, "snapshot")]
 		fail(w, 403, fmt.Sprintf("Permission check failed (/vms/%d, %s)", id, priv))
 	case what == "agent/ping":
 		if f.PingTimeouts > 0 {
@@ -433,6 +439,26 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 	case what == "snapshot" && r.Method == http.MethodPost:
 		v.snaps = append(v.snaps, r.PostForm.Get("snapname"))
 		reply(w, f.addTask("qmsnapshot", id))
+	case strings.HasPrefix(what, "snapshot/"): // snapshot/<nom>/rollback (POST) ou snapshot/<nom> (DELETE)
+		name := strings.TrimSuffix(strings.TrimPrefix(what, "snapshot/"), "/rollback")
+		i := -1
+		for k, n := range v.snaps {
+			if n == name {
+				i = k
+			}
+		}
+		switch {
+		case i < 0:
+			fail(w, 500, "snapshot '"+name+"' does not exist")
+		case strings.HasSuffix(what, "/rollback") && r.Method == http.MethodPost:
+			v.Status = "stopped" // instantané sans la mémoire : la VM repart éteinte
+			reply(w, f.addTask("qmrollback", id))
+		case r.Method == http.MethodDelete:
+			v.snaps = append(v.snaps[:i], v.snaps[i+1:]...)
+			reply(w, f.addTask("qmdelsnapshot", id))
+		default:
+			fail(w, 501, "method not implemented")
+		}
 	case what == "agent/file-write" && r.Method == http.MethodPost:
 		if v.files == nil {
 			v.files = map[string]string{}

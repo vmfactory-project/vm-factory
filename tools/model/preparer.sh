@@ -2,7 +2,7 @@
 # PREPARER pour Linux : transforme le CLONE d'une VM maîtresse Linux (installée à la main : Linux Mint, AlmaLinux,
 # Ubuntu…) en image VM Factory prête à publier. Équivalent de PREPARER.cmd pour Windows.
 #
-# Dans le clone, CD d'outils inséré (MODELTOOLS) :
+# Dans le clone, CD d'outils inséré (MODELTOOLS), ou depuis l'archive du dépôt téléchargée sur GitHub (tools/model) :
 #   sudo bash <dossier du CD>/preparer.sh            vérifie, installe l'agent, nettoie, puis éteint la VM
 #   sudo bash <dossier du CD>/preparer.sh --verifier seulement les vérifications (ne modifie rien)
 #   sudo bash <dossier du CD>/preparer.sh --proxmox  image destinée à Proxmox VE (VM maîtresse créée dans Proxmox) :
@@ -13,6 +13,10 @@
 # sans LVM, NetworkManager, compte de connexion (« user » par défaut), outils invités VirtualBox et VMware.
 set -u
 DIR=$(cd "$(dirname "$0")" && pwd)
+# Script lancé depuis une copie du dépôt (archive téléchargée sur GitHub, sans CD d'outils) : l'agent est dans
+# agents/linux, deux dossiers au-dessus de tools/model
+if [ ! -f "$DIR/lab-init.sh" ] && [ -f "$DIR/../../agents/linux/lab-init.sh" ]; then AGENT_DIR=$(cd "$DIR/../../agents/linux" && pwd)
+else AGENT_DIR=$DIR; fi
 CHECK_ONLY=0
 PROXMOX=0
 ACCOUNT=""
@@ -87,8 +91,8 @@ if [ "$PROXMOX" = 1 ]; then
 fi
 if have vmtoolsd; then ok "outils invités VMware (open-vm-tools)"; else warn "open-vm-tools absent : copier-coller et partie 4 indisponibles sous VMware (paquet open-vm-tools)"; fi
 if systemctl is-enabled sshd >/dev/null 2>&1 || systemctl is-enabled ssh >/dev/null 2>&1; then ok "serveur SSH activé"; else warn "serveur SSH non activé (connexion SSH aux VM impossible)"; fi
-if [ -f "$DIR/lab-init.sh" ] && [ -f "$DIR/lab-init-early.service" ] && [ -f "$DIR/lab-init-late.service" ]; then ok "agent présent sur le CD"
-else bad "agent absent du CD ($DIR) : refaites le CD d'outils (./tools/make-model-iso.sh)"; fi
+if [ -f "$AGENT_DIR/lab-init.sh" ] && [ -f "$AGENT_DIR/lab-init-early.service" ] && [ -f "$AGENT_DIR/lab-init-late.service" ]; then ok "agent VM Factory trouvé ($AGENT_DIR)"
+else bad "agent absent ($AGENT_DIR) : refaites le CD d'outils (./tools/make-model-iso.sh) ou retéléchargez l'archive du dépôt"; fi
 
 if [ "$ERR" -gt 0 ]; then
   echo; echo "RÉSULTAT : $ERR problème(s) à corriger. Rien n'a été modifié."; exit 1
@@ -99,8 +103,8 @@ fi
 
 echo
 echo "2. Installation de l'agent VM Factory"
-install -m 0755 "$DIR/lab-init.sh" /usr/local/sbin/lab-init
-install -m 0644 "$DIR/lab-init-early.service" "$DIR/lab-init-late.service" /etc/systemd/system/
+install -m 0755 "$AGENT_DIR/lab-init.sh" /usr/local/sbin/lab-init
+install -m 0644 "$AGENT_DIR/lab-init-early.service" "$AGENT_DIR/lab-init-late.service" /etc/systemd/system/
 have restorecon && restorecon -F /usr/local/sbin/lab-init /etc/systemd/system/lab-init-early.service /etc/systemd/system/lab-init-late.service
 systemctl daemon-reload
 systemctl enable lab-init-early.service lab-init-late.service >/dev/null 2>&1 && ok "agent installé et activé" || { bad "activation de l'agent impossible"; exit 1; }

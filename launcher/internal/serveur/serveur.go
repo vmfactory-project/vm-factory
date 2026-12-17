@@ -108,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/plage", s.api(true, s.rangeSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
+	mux.HandleFunc("/api/vm/instantanes", s.api(true, s.snapList))
+	mux.HandleFunc("/api/vm/instantane", s.api(true, s.snapAction))
 	return securityHeaders(mux)
 }
 
@@ -558,6 +560,57 @@ func (s *Server) vmAction(w http.ResponseWriter, r *http.Request, account string
 		return
 	}
 	job, err := s.Jobs.Action(p, account, req.VMID, req.Action)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, job)
+}
+
+// snapList : instantanés d'une VM de VM Factory.
+func (s *Server) snapList(w http.ResponseWriter, r *http.Request, account string) {
+	var req struct {
+		Server string `json:"srv"`
+		VMID   int    `json:"vmid"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(req.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	list, err := p.Client.Snapshots(req.VMID)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, map[string]interface{}{"instantanes": list})
+}
+
+// snapAction : créer un instantané, revenir à un instantané ou en supprimer un.
+func (s *Server) snapAction(w http.ResponseWriter, r *http.Request, account string) {
+	var req struct {
+		Server string `json:"srv"`
+		VMID   int    `json:"vmid"`
+		Action string `json:"action"`
+		Name   string `json:"nom"`
+	}
+	if err := readJSON(w, r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(req.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	if s.refuseReadOnly(w, p) {
+		return
+	}
+	job, err := s.Jobs.SnapAction(p, account, req.VMID, req.Action, req.Name)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

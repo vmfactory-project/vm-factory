@@ -434,6 +434,44 @@ func (j *Jobs) Action(p Proxmox, account string, vmid int, action string) (*Job,
 	return reply, nil
 }
 
+// SnapAction : instantanés d'une VM (créer, revenir, supprimer), en tâche de fond comme les autres actions.
+func (j *Jobs) SnapAction(p Proxmox, account string, vmid int, action, name string) (*Job, error) {
+	c := p.Client
+	if err := pve.CheckSnapName(name); err != nil {
+		return nil, err
+	}
+	if _, err := c.Status(vmid); err != nil { // garde-fou : VM du pool ET de la plage réservée (ou adoptée)
+		return nil, err
+	}
+	g, err := c.Guest(vmid)
+	if err != nil {
+		return nil, err
+	}
+	var run func() error
+	var step, okMsg string
+	switch action {
+	case "creer":
+		run = func() error { return c.CreateSnapshot(vmid, name, "Instantané créé depuis VM Factory") }
+		step, okMsg = "instantané « "+name+" »", "instantané « "+name+" » créé"
+	case "revenir":
+		run = func() error { return c.RollbackSnapshot(vmid, name) }
+		step, okMsg = "retour à l'instantané « "+name+" »", "VM revenue à l'instantané « "+name+" »"
+	case "supprimer":
+		run = func() error { return c.DeleteSnapshot(vmid, name) }
+		step, okMsg = "suppression de l'instantané « "+name+" »", "instantané « "+name+" » supprimé"
+	default:
+		return nil, fmt.Errorf("action inconnue : %q", action)
+	}
+	job, err := j.start(p.ID, account, "instantane", g.Name, vmid)
+	if err != nil {
+		return nil, err
+	}
+	j.update(job, func(x *Job) { x.Step = step })
+	reply := j.copyOf(job)
+	go func() { j.finish(job, run(), okMsg) }()
+	return reply, nil
+}
+
 // waitPing : attend que l'agent invité réponde deux fois de suite (juste après le démarrage, il peut répondre une
 // fois puis rester muet un moment).
 func (j *Jobs) waitPing(c *pve.Client, vmid int, end time.Time) error {

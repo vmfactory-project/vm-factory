@@ -144,7 +144,9 @@ type Rights struct {
 	// AgentWrite : écrire un fichier dans les VM par l'agent invité (VM.GuestAgent.FileWrite, ou Unrestricted qui
 	// le comprend) : remplace le CD de réglages quand l'envoi d'ISO est refusé.
 	AgentWrite bool `json:"ecriture_agent"`
-	Create     bool `json:"creation"` // créer une VM : cloner + disque + réglages (CD, ou agent invité)
+	Create     bool `json:"creation"`          // créer une VM : cloner + disque + réglages (CD, ou agent invité)
+	Snapshot   bool `json:"instantanes"`       // créer et supprimer les instantanés (VM.Snapshot)
+	Rollback   bool `json:"retour_instantane"` // revenir à un instantané (VM.Snapshot.Rollback, ou VM.Snapshot)
 }
 
 // Permissions : droits effectifs du jeton, par chemin (GET /access/permissions).
@@ -205,6 +207,8 @@ func ComputeRights(perms map[string]map[string]int, pool, vmStore, isoStore stri
 		Delete:     any("VM.Allocate", pp, "/vms"),
 		ISOUpload:  isoStore != "" && has(perms, "/storage/"+isoStore, "Datastore.AllocateTemplate"),
 	}
+	r.Snapshot = any("VM.Snapshot", pp, "/vms")
+	r.Rollback = r.Snapshot || any("VM.Snapshot.Rollback", pp, "/vms")
 	r.AgentWrite = (any("VM.GuestAgent.FileWrite", pp, "/vms") || any("VM.GuestAgent.Unrestricted", pp, "/vms")) && r.Power
 	r.Create = (r.ISOUpload || r.AgentWrite) && any("VM.Clone", pp, "/vms") && any("VM.Allocate", pp, "/vms") &&
 		(vmStore == "" || has(perms, "/storage/"+vmStore, "Datastore.AllocateSpace"))

@@ -171,6 +171,8 @@
   .ok { padding:10px 14px; border:1px solid #2E5A3A; background:#1B2A20; border-radius:8px; color:#9BE3B0; font-size:13px; }
   .act { height:32px; padding:0 10px; border-radius:7px; border:1px solid var(--line2); background:transparent; color:var(--ink); font-size:12.5px; text-decoration:none; display:inline-flex; align-items:center; }
   .act:hover { border-color:var(--acc); }
+  .snrow { display:flex; gap:12px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .snrow .nm { flex:1; overflow-wrap:anywhere; } .snrow .dt { color:var(--mute); }
   .act.danger { color:var(--bad); } .act.danger.armed { background:var(--red); border-color:var(--red); color:#fff; }
   .act:disabled { opacity:.45; cursor:not-allowed; }
   .acts { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
@@ -335,9 +337,9 @@
         <div id="alerts" style="display:flex; flex-direction:column; gap:8px"></div>
         <div class="vm hd" id="vmHead" aria-hidden="true"><span class="c-name">VM</span><span class="c-state">État</span><span class="c-ip">Adresse</span></div>
         <div id="vmList" role="list"></div>
-        <details id="outBox" class="outbox" hidden>
+        <details id="outBox" class="outbox">
           <summary id="outN"></summary>
-          <p class="small mute" style="margin:6px 0">VM Factory les présente seulement, sans y toucher. Pour lui en confier une, élargissez la plage pour qu'elle contienne son numéro.</p>
+          <p class="small mute" id="outHelp" style="margin:6px 0">VM Factory les présente seulement, sans y toucher. Pour lui en confier une, élargissez la plage pour qu'elle contienne son numéro.</p>
           <div id="outList"></div>
           <div class="row outrange"><span class="small">Plage de VM Factory</span><input id="plMin" type="number" min="100" aria-label="Début de la plage"><span class="small">à</span><input id="plMax" type="number" min="100" aria-label="Fin de la plage"><button class="btn sm" type="button" id="plSave">Modifier la plage</button><span id="plErr" class="small" style="color:var(--bad)"></span></div>
         </details>
@@ -435,6 +437,16 @@
     <div id="mjBody" class="small"></div>
     <div class="row" style="margin-top:16px; justify-content:flex-end; gap:8px"><button class="btn" type="button" id="mjCancel">Annuler</button><button class="btn" type="button" id="mjCheck">Vérifier d'abord</button><button class="btn main" type="button" id="mjGo">Mettre à jour</button></div>
   </dialog>
+  <!-- Instantanés d'une VM (créer, revenir, supprimer) -->
+  <dialog id="snDlg" aria-labelledby="snTitle" class="tutodlg">
+    <div class="row"><h2 id="snTitle" style="flex:1"></h2><button class="btn" type="button" id="snClose">Fermer</button></div>
+    <p class="small mute" style="margin:4px 0 10px">Instantané du disque seulement : revenir à un instantané efface l'état présent de la VM, qui repart éteinte.</p>
+    <div id="snList"></div>
+    <div class="row" id="snNew" style="margin-top:12px; gap:8px; justify-content:flex-start; flex-wrap:wrap">
+      <input id="snName" maxlength="40" aria-label="Nom du nouvel instantané" style="width:220px"><span id="snGoWrap"><button class="btn main sm" type="button" id="snGo">Créer un instantané</button></span>
+    </div>
+    <p id="snMsg" class="small" style="margin:8px 0 0"></p>
+  </dialog>
   <dialog id="bkDlg" aria-labelledby="bkTitle">
     <h2 id="bkTitle">VM et conteneurs sans sauvegarde planifiée</h2>
     <p class="small mute" style="margin:2px 0 12px">« Sauvegarder maintenant » fait une sauvegarde unique ; pour une sauvegarde régulière, ajoutez la VM à une tâche planifiée dans Proxmox.</p>
@@ -470,18 +482,35 @@
   </dialog>
 
 
-  <!-- Tutoriel « Ajouter un modèle » : commandes pré-remplies avec les valeurs du serveur choisi -->
+  <!-- Tutoriel « Ajouter un modèle » : deux méthodes (interface web seule, ou Shell du nœud), valeurs du serveur choisi -->
   <dialog id="modelDlg" aria-labelledby="mTitle" class="tutodlg">
     <div class="row"><h2 id="mTitle" style="flex:1">Tutoriel : ajouter un modèle Debian</h2><button class="btn" type="button" id="mClose">Fermer</button></div>
-    <p class="small mute" style="margin:4px 0 12px">Environ 30 minutes, dont 20 d'installation de Debian. Tout se fait dans <b>Proxmox</b> (Shell du nœud et console de la VM) :
-      aucune commande sur votre PC, Linux ou Windows. Les commandes ci-dessous sont remplies pour le serveur <b id="mSrv"></b>.</p>
+    <p class="small mute" style="margin:4px 0 10px">Environ 30 minutes, dont 20 d'installation de Debian. Tout se fait dans <b>Proxmox</b> :
+      aucune commande sur votre PC. Les valeurs ci-dessous sont celles du serveur <b id="mSrv"></b>.</p>
+    <div class="tabs" role="tablist" aria-label="Méthode">
+      <button type="button" role="tab" class="mTab" data-m="web" aria-selected="true">Sans Shell (interface web)</button>
+      <button type="button" role="tab" class="mTab" data-m="shell" aria-selected="false">Avec le Shell du nœud</button>
+    </div>
+    <p class="small mute m-web" style="margin:10px 0 0">Pour un compte sans accès au Shell du nœud ni droit d'envoyer des ISO. La VM doit avoir <b>Internet</b> pendant sa préparation.
+      La console de la VM ne permet souvent pas de coller : tapez les commandes.</p>
     <ol class="tuto">
-      <li>Dans Proxmox, mettez l'ISO <b>Debian 13 netinst</b> sur le stockage <b class="mono m-iso"></b> : stockage &gt; Images ISO &gt; « Télécharger depuis l'URL »
+      <li class="m-web">Il faut une ISO <b>Debian 13 netinst</b> sur un stockage du serveur (souvent déjà présente sur un stockage partagé). Vous la verrez à l'étape suivante, dans la liste « Image ISO ».</li>
+      <li class="m-web">Bouton <b>Créer VM</b> (en haut à droite), case <b>Avancé</b> cochée. Onglet par onglet :
+        <table class="tutotab">
+          <tr><td>Général</td><td>VM ID : un numéro libre <b>hors</b> de la plage <b class="mono m-plage"></b> ; nom <span class="mono">vmf-debian</span> ; pool <b class="mono m-pool"></b></td></tr>
+          <tr><td>Système d'exploitation</td><td>le stockage de l'ISO, puis l'ISO Debian 13 ; type Linux</td></tr>
+          <tr><td>Système</td><td>machine <b>q35</b>, BIOS <b>SeaBIOS</b> (pas d'EFI) ; cochez <b>Agent QEMU</b></td></tr>
+          <tr><td>Disques</td><td>bus <b>SATA</b>, stockage <b class="mono m-vmstore"></b>, 20 Go</td></tr>
+          <tr><td>Processeur, mémoire</td><td>2 cœurs, 2048 Mo</td></tr>
+          <tr><td>Réseau</td><td>un <b>pont qui donne Internet</b> à la VM (réseau de la box, ou VLAN prévu par l'établissement) ; modèle <b>Intel E1000</b></td></tr>
+          <tr><td>Confirmation</td><td>cochez « Démarrer après création »</td></tr>
+        </table></li>
+      <li class="m-shell">Dans Proxmox, mettez l'ISO <b>Debian 13 netinst</b> sur le stockage <b class="mono m-iso"></b> : stockage &gt; Images ISO &gt; « Télécharger depuis l'URL »
         (adresse du fichier « amd64 » sur <span class="mono">debian.org/CD/netinst</span>). Notez son nom exact.</li>
-      <li><b>Shell du nœud</b> : créez la VM maîtresse. Choisissez un numéro libre <b>hors</b> de la plage réservée aux VM (ici 9001), et remplacez <span class="mono">NOM.iso</span> par le nom noté :
+      <li class="m-shell"><b>Shell du nœud</b> : créez la VM maîtresse. Choisissez un numéro libre <b>hors</b> de la plage réservée aux VM (ici 9001), et remplacez <span class="mono">NOM.iso</span> par le nom noté :
         <div class="cmd"><code class="m-create"></code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>qm start 9001</code><button type="button" class="act">Copier</button></div></li>
-      <li><b>Console de la VM 9001</b> : installez Debian (« Install », sans interface graphique). Écran par écran :
+      <li><b>Console de la VM</b> : installez Debian (« Install », sans interface graphique). Écran par écran :
         <table class="tutotab">
           <tr><td>Langue, pays, clavier</td><td>Français, France, Français</td></tr>
           <tr><td>Nom de machine</td><td><span class="mono">vmf-debian</span> (n'importe quel nom : chaque VM recevra le sien à sa création)</td></tr>
@@ -498,15 +527,22 @@
       <li>Toujours dans la console, connecté avec ce compte :
         <div class="cmd"><code>sudo apt install -y network-manager qemu-guest-agent cloud-guest-utils</code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>printf 'auto lo\niface lo inet loopback\n' | sudo tee /etc/network/interfaces</code><button type="button" class="act">Copier</button></div></li>
-      <li>Envoyez le <b>CD d'outils</b> de VM Factory sur ce Proxmox (la page le fabrique) :
+      <li class="m-web">Toujours dans la console : téléchargez VM Factory depuis GitHub, vérifiez, puis préparez l'image (la VM s'éteint seule ; ne la redémarrez plus ensuite) :
+        <div class="cmd"><code class="m-wget"></code><button type="button" class="act">Copier</button></div>
+        <div class="cmd"><code>sudo bash /tmp/vm-factory-*/tools/model/preparer.sh --proxmox --verifier</code><button type="button" class="act">Copier</button></div>
+        <div class="cmd"><code>sudo bash /tmp/vm-factory-*/tools/model/preparer.sh --proxmox</code><button type="button" class="act">Copier</button></div></li>
+      <li class="m-web">Dans l'interface web, VM éteinte : <b>Matériel</b> &gt; Lecteur CD/DVD &gt; Éditer &gt; « N'utiliser aucun média ». Puis clic droit sur la VM &gt; <b>Convertir en modèle</b>.
+        Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Son nom doit contenir <span class="mono">debian</span>, <span class="mono">ubuntu</span> ou
+        <span class="mono">alma</span> : VM Factory en déduit la famille de Linux.</li>
+      <li class="m-shell">Envoyez le <b>CD d'outils</b> de VM Factory sur ce Proxmox (la page le fabrique) :
         <div class="row" style="justify-content:flex-start; margin:6px 0"><button class="btn main sm" type="button" id="mSendCD">Envoyer le CD d'outils</button><span class="small" id="mCDState"></span></div>
         puis, dans le <b>Shell du nœud</b>, mettez-le dans le lecteur de la VM :
         <div class="cmd"><code class="m-cd"></code><button type="button" class="act">Copier</button></div></li>
-      <li><b>Console de la VM</b> : vérifiez, puis préparez l'image (la VM s'éteint seule ; ne la redémarrez plus ensuite) :
+      <li class="m-shell"><b>Console de la VM</b> : vérifiez, puis préparez l'image (la VM s'éteint seule ; ne la redémarrez plus ensuite) :
         <div class="cmd"><code>sudo mount /dev/sr0 /mnt</code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>sudo bash /mnt/preparer.sh --proxmox --verifier</code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>sudo bash /mnt/preparer.sh --proxmox</code><button type="button" class="act">Copier</button></div></li>
-      <li><b>Shell du nœud</b> : videz le lecteur et transformez la VM en modèle :
+      <li class="m-shell"><b>Shell du nœud</b> : videz le lecteur et transformez la VM en modèle :
         <div class="cmd"><code>qm set 9001 --ide2 none,media=cdrom</code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>qm template 9001</code><button type="button" class="act">Copier</button></div>
         Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Son nom doit contenir <span class="mono">debian</span>, <span class="mono">ubuntu</span> ou
@@ -594,7 +630,7 @@ const actionNames = { creer: "Création de", demarrer: "Démarrage de", arreter:
 let servers = [], current = null, timer = null, last = null, armed = { vmid: 0, until: 0 };
 let notice = null; // refus d'une action (ex. VM déjà occupée), affiché 15 s dans « Mes VM »
 const dismissed = new Set(); // échecs masqués par l'utilisateur (croix)
-const stepNames = { creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage" };
+const stepNames = { instantane: "Instantané", creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage" };
 
 async function start() {
   try {
@@ -871,15 +907,84 @@ function renderVMs(d) {
       nameCell(v.nom, String(v.vmid)),
       el("div", { class: "c-state" }, stateCell(on ? "Allumée" : "Éteinte", on ? "on" : "", job)),
       el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : (on && !job ? "en attente…" : "—")),
-      el("div", { class: "acts" }, ...(v.adoptee ? [adoptBtn(v, false)] : []), cons, power, del)));
+      el("div", { class: "acts" }, ...(v.adoptee ? [adoptBtn(v, false)] : []), snapBtn(v), cons, power, del)));
   }
   renderOutside(d);
   // Droits action par action (lus dans la même réponse de Proxmox) : seul ce que le jeton ne peut pas faire est grisé
   for (const b of box.querySelectorAll("button.act")) {
+    if (b.classList.contains("snap")) continue; // consultation toujours possible ; actions grisées dans la fenêtre
     const del = b.classList.contains("danger");
     if (del ? !R.suppression : !R.marche) lockButton(b, needFor(del ? "VM.Allocate" : "VM.PowerMgmt"));
   }
 }
+
+// --- Instantanés d'une VM ---
+let snVM = null, snArmed = "";
+function snapBtn(v) {
+  const b = el("button", { type: "button", class: "act snap", title: "Instantanés de la VM : créer, revenir en arrière, supprimer" }, "Instantanés");
+  b.addEventListener("click", () => openSnaps(v));
+  return b;
+}
+const snDate = (t) => t ? new Date(t * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }) : "";
+function snapMsg(text, bad) { $("snMsg").textContent = text; $("snMsg").style.color = bad ? "var(--bad)" : ""; }
+// Nom proposé : date et heure à la seconde (deux instantanés ne portent jamais le même nom)
+function snDefaultName() {
+  const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+  $("snName").value = "instantane-" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+}
+async function openSnaps(v) {
+  snVM = v; snArmed = "";
+  $("snTitle").textContent = "Instantanés de " + v.nom;
+  snDefaultName();
+  snapMsg("");
+  // Droits : créer et supprimer (VM.Snapshot), revenir (VM.Snapshot.Rollback ou VM.Snapshot)
+  const go = $("snGo"); go.disabled = !R.instantanes || !!R.lecture_seule; delete go.dataset.lock; $("snGoWrap").title = "";
+  if (go.disabled) lockButton(go, needFor("VM.Snapshot"));
+  $("snDlg").showModal();
+  await loadSnaps();
+}
+async function loadSnaps() {
+  const v = snVM; if (!v) return;
+  $("snList").replaceChildren(el("p", { class: "small mute" }, "Chargement…"));
+  let list;
+  try { list = (await api("/api/vm/instantanes", { srv: current.id, vmid: v.vmid })).instantanes || []; }
+  catch (e) { $("snList").replaceChildren(); return snapMsg(e.message, true); }
+  if (!list.length) return $("snList").replaceChildren(el("p", { class: "small mute" }, "Aucun instantané."));
+  $("snList").replaceChildren(...list.slice().reverse().map((x) => {
+    const armed = snArmed === x.nom;
+    const back = el("button", { type: "button", class: "act" + (armed ? " danger armed" : ""), title: armed ? "Cliquez encore : l'état présent de la VM sera perdu" : "Remettre la VM dans cet état (confirmation demandée)" }, armed ? "Confirmer ?" : "Revenir");
+    back.addEventListener("click", () => {
+      if (snArmed !== x.nom) { snArmed = x.nom; loadSnaps(); return; }
+      snArmed = ""; snapRun("revenir", x.nom);
+    });
+    const del = el("button", { type: "button", class: "act danger" }, "Supprimer");
+    del.addEventListener("click", () => snapRun("supprimer", x.nom));
+    const wb = el("span", {}, back), wd = el("span", {}, del);
+    if (R.lecture_seule || !R.retour_instantane) lockButton(back, needFor("VM.Snapshot.Rollback"));
+    if (R.lecture_seule || !R.instantanes) lockButton(del, needFor("VM.Snapshot"));
+    return el("div", { class: "snrow" }, el("span", { class: "nm mono" }, x.nom), el("span", { class: "dt" }, snDate(x.date)), wb, wd);
+  }));
+}
+// Action en tâche de fond : on attend sa fin (tableau rafraîchi toutes les 2 s pendant un travail) puis on relit la liste
+async function snapRun(action, name) {
+  const v = snVM;
+  for (const b of $("snDlg").querySelectorAll("#snList button, #snGo")) b.disabled = true;
+  snapMsg((action === "creer" ? "Création" : action === "revenir" ? "Retour" : "Suppression") + " en cours…");
+  let job;
+  try { job = await api("/api/vm/instantane", { srv: current.id, vmid: v.vmid, action, nom: name }); refresh(); }
+  catch (e) { snapMsg(e.message, true); return loadSnaps(); }
+  const end = Date.now() + 10 * 60000;
+  while (Date.now() < end && snVM === v) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const j = last && last.travaux && last.travaux.find((x) => x.id === job.id);
+    if (j && j.etat !== "en_cours") { snapMsg(j.etat === "echec" ? "Échec : " + j.message : j.message, j.etat === "echec"); break; }
+  }
+  if (snVM === v) { if (action === "creer") snDefaultName();
+    $("snGo").disabled = !R.instantanes || !!R.lecture_seule; loadSnaps(); }
+}
+$("snGo").addEventListener("click", () => snapRun("creer", $("snName").value.trim()));
+$("snClose").addEventListener("click", () => $("snDlg").close());
+$("snDlg").addEventListener("close", () => { snVM = null; });
 
 async function act(v, action) {
   try { await api("/api/vm/action", { srv: current.id, vmid: v.vmid, action }); notice = null; }
@@ -1209,9 +1314,24 @@ function openModelTuto() {
     (sv.stockage_vm || "local-lvm") + ":20 --net0 e1000,bridge=" + (sv.pont || "vmbr0") + " --ide2 " + (sv.stockage_iso || "local") +
     ":iso/NOM.iso,media=cdrom --boot \"order=sata0;ide2\" --agent 1 --pool " + (sv.pool || "vmfactory");
   ROOT.querySelector(".m-cd").textContent = "qm set 9001 --ide2 " + (sv.stockage_iso || "local") + ":iso/vmf-model-tools.iso,media=cdrom";
+  for (const e of ROOT.querySelectorAll(".m-plage")) e.textContent = sv.plage || "";
+  for (const e of ROOT.querySelectorAll(".m-pool")) e.textContent = sv.pool || "vmfactory";
+  for (const e of ROOT.querySelectorAll(".m-vmstore")) e.textContent = sv.stockage_vm || "local-lvm";
+  ROOT.querySelector(".m-wget").textContent = "wget -qO- " + SRC_ARCHIVE + " | tar xz -C /tmp";
   $("mCDState").textContent = "";
+  // Sans droit d'envoyer d'ISO, la méthode par le Shell (CD d'outils) est impossible : interface web par défaut
+  $("mSendCD").disabled = !R.envoi_iso; $("mSendCD").title = R.envoi_iso ? "" : NEED_TOOLS;
+  modelTab(!R.envoi_iso ? "web" : "shell");
   $("modelDlg").showModal();
 }
+// Archive du code source sur GitHub (méthode sans Shell : la VM la télécharge elle-même)
+const SRC_ARCHIVE = "https://github.com/vmfactory-project/vm-factory/archive/v2.tar.gz";
+function modelTab(m) {
+  for (const t of ROOT.querySelectorAll(".mTab")) t.setAttribute("aria-selected", String(t.dataset.m === m));
+  for (const e of ROOT.querySelectorAll(".m-web")) e.hidden = m !== "web";
+  for (const e of ROOT.querySelectorAll(".m-shell")) e.hidden = m !== "shell";
+}
+for (const t of ROOT.querySelectorAll(".mTab")) t.addEventListener("click", () => modelTab(t.dataset.m));
 $("modelOpen").addEventListener("click", openModelTuto);
 $("cNoModelBtn").addEventListener("click", openModelTuto);
 $("mClose").addEventListener("click", () => $("modelDlg").close());
@@ -1466,8 +1586,10 @@ let R = {};
 // VM du pool hors de la plage : numéro, nom et état seulement ; la plage se change ici.
 function renderOutside(d) {
   const out = d.hors_plage || [];
-  $("outBox").hidden = !out.length;
-  $("outN").textContent = "VM du pool hors de la plage de VM Factory (" + out.length + ")";
+  // Toujours présent : la plage se change même quand toutes les VM du pool y sont déjà
+  const pl = d.serveur.plage || "";
+  $("outN").textContent = out.length ? "Plage de VM Factory (" + pl + ") · " + out.length + " VM du pool hors de la plage" : "Plage de VM Factory (" + pl + ")";
+  $("outHelp").hidden = !out.length;
   $("outList").replaceChildren(...out.map((v) => el("div", { class: "orow" }, el("span", { class: "mono" }, String(v.vmid)),
     el("span", { class: "nm" }, v.nom), stateCell(v.etat === "running" ? "Allumée" : "Éteinte", v.etat === "running" ? "on" : "", null), adoptBtn(v, true))));
   const [a, b] = (d.serveur.plage || "").split("–");
@@ -1508,10 +1630,10 @@ function applyRights(r) {
   // seule), on y consulte les VM du pool : création, boutons d'action et mises à jour restent grisés.
   const tab = $("modeCreate");
   tab.disabled = false; delete tab.dataset.lock; $("modeCreateWrap").title = "";
-  // « Ajouter un modèle » envoie le CD d'outils : il faut le droit d'envoyer une ISO
-  const canTools = R.creation && R.envoi_iso, toolsWhy = R.creation ? NEED_TOOLS : createWhy;
-  $("modelOpen").disabled = !canTools; $("modelOpen").title = canTools ? "" : toolsWhy;
-  if (!canTools) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = toolsWhy; } else delete $("modelOpen").dataset.lock;
+  // « Ajouter un modèle » : la méthode sans Shell n'envoie rien, il suffit de pouvoir créer des VM
+  const canTools = R.creation;
+  $("modelOpen").disabled = !canTools; $("modelOpen").title = canTools ? "" : createWhy;
+  if (!canTools) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = createWhy; } else delete $("modelOpen").dataset.lock;
 }
 
 // Fenêtre « Droits »
@@ -1531,7 +1653,7 @@ $("rightsBtn").addEventListener("click", () => {
   $("rgList").replaceChildren(el("div", { class: "t" }, "Ce que ce jeton permet sur le pool " + pool),
     ...[["Démarrer et arrêter les VM", R.marche], ["Supprimer des VM", R.suppression],
       [R.creation && !R.envoi_iso ? "Créer des VM (réglages par l'agent invité, sans CD)" : R.marche && !R.envoi_iso ? "Créer des VM (envoi d'ISO refusé)" : "Créer des VM", R.creation],
-      ["Mettre à jour les VM", R.maj], ["Sauvegarder les VM", R.sauvegarde_pool], ["Lire tout le serveur (audit complet)", R.audit]]
+      ["Instantanés des VM", R.instantanes], ["Mettre à jour les VM", R.maj], ["Sauvegarder les VM", R.sauvegarde_pool], ["Lire tout le serveur (audit complet)", R.audit]]
       .map(([txt, ok]) => el("div", { class: ok ? "y" : "n" }, txt)));
   // Compte qui n'est pas celui de VM Factory (jeton personnel) : rien à régler ici, seulement l'explication
   const ext = !vmfAccount();

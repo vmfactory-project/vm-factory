@@ -195,8 +195,11 @@ func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []s
 			need = "VM.GuestAgent.Unrestricted"
 		case what == "agent/file-write" && !f.can(f.caller(r), "VM.GuestAgent.Unrestricted", vmid):
 			need = "VM.GuestAgent.FileWrite"
-		case what == "snapshot" && r.Method == http.MethodPost:
+		case what == "snapshot" && r.Method == http.MethodPost, strings.HasPrefix(what, "snapshot/") && r.Method == http.MethodDelete:
 			need = "VM.Snapshot"
+		case strings.HasPrefix(what, "snapshot/") && strings.HasSuffix(what, "/rollback") &&
+			!f.can(f.caller(r), "VM.Snapshot", vmid):
+			need = "VM.Snapshot.Rollback"
 		}
 	}
 	if p == "/nodes/pve/vzdump" && r.Method == http.MethodPost {
