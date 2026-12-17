@@ -39,7 +39,7 @@ type serverForm struct {
 
 func (f serverForm) config() pve.Config {
 	c := pve.Config{
-		Name: strings.TrimSpace(f.Name), URL: strings.TrimRight(strings.TrimSpace(f.URL), "/"),
+		Name: strings.TrimSpace(f.Name), URL: pve.NormalizeURL(f.URL),
 		TokenID: strings.TrimSpace(f.TokenID), TokenSecret: strings.TrimSpace(f.Secret),
 		Fingerprint: strings.TrimSpace(f.Fingerprint), Node: f.Node, Pool: f.Pool,
 		VMStorage: f.VMStorage, ISOStorage: f.ISOStorage, WANBridge: f.Bridge,

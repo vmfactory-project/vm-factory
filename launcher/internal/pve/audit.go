@@ -62,6 +62,35 @@ type Report struct {
 	// Unreachable : aucune case n'a pu être lue (Proxmox injoignable pendant l'audit). Le rapport est alors refait
 	// au bout d'une minute, au lieu d'être gardé jusqu'au prochain audit régulier.
 	Unreachable bool `json:"injoignable"`
+	// Partial : compte sans le droit de lire tout le serveur (jeton personnel, compte limité) : seules les cases
+	// lisibles avec ses droits sont gardées.
+	Partial bool `json:"partiel,omitempty"`
+}
+
+// Readable : rapport réduit aux cases que le compte a pu lire. Les cases refusées par Proxmox (403, droit
+// manquant) sont retirées ; une case illisible pour une autre raison (réseau) reste, pour signaler le problème.
+func (r Report) Readable() Report {
+	out := r
+	out.Partial, out.Critical, out.Checks = true, false, []Check{}
+	for _, c := range r.Checks {
+		if c.Level == LevelUnknown && refused(c) {
+			continue
+		}
+		if c.Level == LevelCritical {
+			out.Critical = true
+		}
+		out.Checks = append(out.Checks, c)
+	}
+	return out
+}
+
+func refused(c Check) bool {
+	for _, d := range c.Details {
+		if strings.Contains(d, "403") {
+			return true
+		}
+	}
+	return false
 }
 
 // failedAll : toutes les cases sont « inconnu ».

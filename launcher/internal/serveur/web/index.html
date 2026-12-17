@@ -173,6 +173,15 @@
   .err { padding:10px 14px; border:1px solid #5A3530; background:#2A1C19; border-radius:8px; color:var(--bad); font-size:13px; }
   .form { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
   label { display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--sub); }
+  /* « ? » d'aide : rond, pas cliquable ; l'explication s'ouvre au survol (ou au clavier, par la touche Tab) */
+  .lblrow { display:flex; align-items:center; gap:6px; }
+  .qhelp { position:relative; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%;
+           border:1px solid var(--mute); color:var(--mute); font-size:11px; font-weight:700; line-height:1; cursor:help; user-select:none; }
+  .qhelp .tiptext { display:none; position:absolute; top:22px; left:-150px; z-index:20; width:320px; padding:10px 12px; border-radius:8px;
+           background:#2B2E32; border:1px solid var(--line2); box-shadow:0 10px 28px rgba(0,0,0,.45); color:var(--ink);
+           font-size:12.5px; font-weight:400; line-height:1.5; text-align:left; white-space:normal; cursor:default; }
+  .qhelp:hover .tiptext, .qhelp:focus .tiptext { display:block; }
+  .qhelp:hover, .qhelp:focus { border-color:var(--ink); color:var(--ink); outline:none; }
   .full { grid-column:1 / -1; }
   input, select { height:44px; padding:0 12px; border-radius:8px; border:1px solid var(--line2); background:var(--bg); color:var(--ink); font-size:14px; }
   input:disabled, select:disabled { opacity:.55; cursor:not-allowed; }
@@ -336,7 +345,7 @@
 
     </section>
 
-    <footer>Réalisé par Julien CHATILLON et François FERMENT · <span id="ver"></span></footer>
+    <footer><span class="credit">Réalisé par Julien CHATILLON et François FERMENT · </span><span id="ver"></span></footer>
   </main>
 
   <!-- Ajouter un serveur Proxmox (étape 2c) -->
@@ -345,7 +354,7 @@
       <div class="full"><h2 id="addTitle">Ajouter un serveur Proxmox</h2>
         <p class="small mute" style="margin:0">1. L'adresse et l'empreinte du certificat ; 2. les droits que vous accordez à VM Factory ; 3. les réglages.</p></div>
       <label>Nom affiché<input id="aName" required maxlength="40" placeholder="Atelier"></label>
-      <label>Adresse<input id="aUrl" required placeholder="https://192.0.2.10:8006"></label>
+      <label><span class="lblrow">Adresse<span class="qhelp" tabindex="0" aria-label="Aide sur l'adresse">?<span class="tiptext" role="tooltip">L'adresse que le serveur VM Factory (le conteneur) joint lui-même, en général l'adresse locale du nœud : https://192.0.2.10:8006. Pas une adresse Tailscale ou VPN de ce PC : le conteneur ne la joint pas. Le port 8006 est ajouté s'il manque.</span></span></span><input id="aUrl" required placeholder="https://192.0.2.10:8006"></label>
       <div id="aErr1" class="err full" hidden></div>
       <div class="row full"><span class="small mute">Rien n'est modifié sur le Proxmox : on lit seulement son certificat.</span><button class="btn main" type="button" id="aProbe">Vérifier l'empreinte</button></div>
 
@@ -652,7 +661,7 @@ function renderServerList() {
       ev.stopPropagation();
       try {
         const r = await api("/api/serveurs/lecture-seule", { srv: current.id, actif: !ro });
-        current.lecture_seule = !ro; list.hidden = true; applyRights(r); renderServerList(); refresh();
+        current.lecture_seule = !ro; list.hidden = true; applyRights(r); renderServerList(); majKey = ""; majData = null; refresh(); // mises à jour relues (grisées ou non)
       } catch (e) { showErrors([e.message], ""); }
     });
     foot.append(roBtn);
@@ -845,7 +854,7 @@ function renderModels(models) {
   if (!models.length) { mo.append(el("div", { class: "empty" }, "Aucun modèle dans le pool.")); sel.append(el("option", { value: "" }, "aucun modèle")); }
   for (const m of models) {
     mo.append(el("div", { class: "line" }, el("span", {}, el("span", { class: "mono mute", style: "margin-right:10px" }, String(m.vmid)), m.nom),
-      el("span", { class: "small mute" }, m.indisponible ? "pas encore utilisable" : m.famille)));
+      el("span", { class: "small mute" }, m.indisponible ? "non pris en charge" : m.famille)));
     const o = el("option", { value: String(m.vmid) }, m.nom + " (" + m.vmid + ")" + (m.indisponible ? " — " + m.indisponible : ""));
     if (m.indisponible) o.disabled = true;
     sel.append(o);
@@ -958,6 +967,10 @@ function renderAudit() {
     : "";
   if (!a.configure) { $("aWhen").textContent = "Audit indisponible avec les droits actuels du jeton."; return; }
   $("aWhen").textContent = "Fait le " + a.le + " · nœud " + a.noeud;
+  if (a.rapport && a.rapport.partiel && !unreach) { // compte limité : seules les cases lisibles avec ses droits
+    $("aLock").hidden = false;
+    $("aLock").textContent = "Audit réduit : ce jeton ne peut pas lire tout le serveur (Sys.Audit). Seules les cases qu'il peut lire sont affichées.";
+  }
   for (const ch of a.rapport.cases) grid.append(auditCard(ch, a));
   applyZone("audit"); if (editing) decorate();
   renderBackupJobs(a.travaux);
@@ -1391,11 +1404,10 @@ function applyRights(r) {
   $("rightsBtn").textContent = "Droits : " + (R["invérifiable"] ? "non vérifiés" : (levelShort[R.niveau] || "personnalisés"));
   $("rightsBtn").title = R["invérifiable"] ? "Proxmox n'a pas répondu : droits non vérifiés pour l'instant (rien n'est grisé)." : "Ce que VM Factory a le droit de faire sur ce serveur";
   lock($("createForm").closest(".card"), !R.vms, NEED_VMS);
-  // Onglet « Mes VM » : grisé et inaccessible sans le niveau « Création et gestion des VM de VM Factory »
+  // Onglet « Mes VM » : toujours ouvert. Sans le niveau « Création et gestion des VM de VM Factory » (ou en lecture
+  // seule), on y consulte les VM du pool : création, boutons d'action et mises à jour restent grisés.
   const tab = $("modeCreate");
-  tab.disabled = !R.vms;
-  if (!R.vms) { tab.dataset.lock = "1"; $("modeCreateWrap").title = NEED_VMS; if (mode === "create") setMode("audit"); }
-  else { delete tab.dataset.lock; $("modeCreateWrap").title = ""; }
+  tab.disabled = false; delete tab.dataset.lock; $("modeCreateWrap").title = "";
   $("modelOpen").disabled = !R.vms; $("modelOpen").title = R.vms ? "" : NEED_VMS;
   if (!R.vms) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = NEED_VMS; } else delete $("modelOpen").dataset.lock;
 }

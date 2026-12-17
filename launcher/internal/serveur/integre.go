@@ -98,7 +98,8 @@ func PageParts() (css, body, js string, err error) {
 	// En mode intégré, l'en-tête de la page est celui du lanceur ; les écrans de connexion tiennent sous lui.
 	// Mêmes marges que la partie « Local » du lanceur (contenu centré, 1840 px au plus, 24 px sur les côtés)
 	css += "\n  :host { display:block; min-height:calc(100vh - 120px); --side:24px; }\n  :host main { max-width:1840px; margin:0 auto; }\n  :host header.top { display:none; }\n" +
-		"  :host .gate { min-height:calc(100vh - 120px); border-top:0; }\n  :host .gate .brand, :host .gate footer { display:none; }\n"
+		"  :host .gate { min-height:calc(100vh - 120px); border-top:0; }\n  :host .gate .brand, :host .gate footer { display:none; }\n" +
+		"  :host footer .credit { display:none; }\n" // la signature est déjà dans l'en-tête du lanceur : en bas, seulement la version
 	js = "(function () {\n" + js + "\n})();\n"
 	return css, body, js, nil
 }

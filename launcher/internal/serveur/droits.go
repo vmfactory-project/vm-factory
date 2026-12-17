@@ -161,7 +161,7 @@ func (s *Server) adminConnect(w http.ResponseWriter, r *http.Request, _ string) 
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	f.URL = strings.TrimRight(strings.TrimSpace(f.URL), "/")
+	f.URL = pve.NormalizeURL(f.URL)
 	if f.FP == "" {
 		writeErr(w, http.StatusBadRequest, "empreinte du certificat absente : cliquez d'abord sur « Vérifier l'empreinte »")
 		return

@@ -33,9 +33,9 @@ func (s *Server) cache() *auditCache {
 
 // runAudit lance l'audit d'un serveur (un seul à la fois par serveur) et garde le résultat.
 func (s *Server) runAudit(p Proxmox) (pve.Report, error) {
-	cfg, ok := s.auditCfg(p)
-	if !ok {
-		return pve.Report{}, errNoAuditToken
+	cfg, full := s.auditCfg(p)
+	if !full { // compte limité : audit réduit aux cases lisibles avec ses droits (lectures seulement)
+		cfg = p.Client.Config()
 	}
 	ac := s.cache()
 	ac.mu.Lock()
@@ -59,6 +59,9 @@ func (s *Server) runAudit(p Proxmox) (pve.Report, error) {
 	ac.mu.Unlock()
 
 	r := pve.New(cfg).Audit(time.Now())
+	if !full {
+		r = r.Readable()
+	}
 
 	ac.mu.Lock()
 	ac.reports[p.ID] = r
@@ -77,9 +80,7 @@ func (s *Server) renewAudit(p Proxmox) {
 	delete(ac.reports, p.ID)
 	ac.mu.Unlock()
 	go func() {
-		if _, ok := s.auditCfg(p); ok {
-			_, _ = s.runAudit(p)
-		}
+		_, _ = s.runAudit(p)
 	}()
 }
 
@@ -98,7 +99,7 @@ func (s *Server) StartAuditLoop(every time.Duration) {
 	go func() {
 		for {
 			for _, p := range s.list() {
-				if _, ok := s.auditCfg(p); ok && s.auditDue(p.ID, every) {
+				if s.auditDue(p.ID, every) {
 					_, _ = s.runAudit(p)
 				}
 			}
@@ -120,8 +121,12 @@ func (s *Server) auditDue(id string, every time.Duration) bool {
 // auditSummary : ce que le tableau de bord doit savoir de l'audit (configuré ? cases critiques ?).
 func (s *Server) auditSummary(p Proxmox) map[string]interface{} {
 	_, configured := s.auditCfg(p)
+	last, have := s.lastAudit(p.ID)
+	if !configured && have && len(last.Checks) > 0 { // audit réduit aux cases lisibles
+		configured = true
+	}
 	out := map[string]interface{}{"configure": configured, "critique": false, "critiques": []string{}}
-	if r, ok := s.lastAudit(p.ID); ok && configured {
+	if r := last; have && configured {
 		out["critique"] = r.Critical
 		// cases critiques : la page n'affiche le « ! » que si l'une d'elles n'est pas masquée
 		ids := []string{}
@@ -143,17 +148,19 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, _ string) {
 		writeErr(w, http.StatusNotFound, "serveur inconnu")
 		return
 	}
-	if _, ok := s.auditCfg(p); !ok {
-		writeJSON(w, map[string]interface{}{"configure": false, "serveur": p.Client.Config().Name, "noeud": p.Client.Config().Node})
-		return
-	}
 	rep, ok := s.lastAudit(p.ID)
-	if !ok || r.URL.Query().Get("relancer") == "1" || s.auditDue(p.ID, AuditEvery) {
+	_, full := s.auditCfg(p)
+	// droits changés depuis le dernier rapport (réduit alors que tout est lisible, ou l'inverse) : on le refait
+	if !ok || rep.Partial == full || r.URL.Query().Get("relancer") == "1" || s.auditDue(p.ID, AuditEvery) {
 		var err error
 		if rep, err = s.runAudit(p); err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+	}
+	if rep.Partial && len(rep.Checks) == 0 { // compte limité qui ne peut lire aucune case
+		writeJSON(w, map[string]interface{}{"configure": false, "serveur": p.Client.Config().Name, "noeud": p.Client.Config().Node})
+		return
 	}
 	cfg := p.Client.Config()
 	writeJSON(w, map[string]interface{}{"configure": true, "rapport": rep, "le": rep.At.Format("02/01/2006 à 15:04"),

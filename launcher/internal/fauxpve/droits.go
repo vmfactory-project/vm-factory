@@ -170,6 +170,12 @@ func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []s
 		vmid, _ = strconv.Atoi(r.PostForm.Get("vmid"))
 		need = "VM.Backup"
 	}
+	// Lectures de tout le serveur (audit, état du nœud) : Sys.Audit sur « / », comme le vrai Proxmox
+	if r.Method == http.MethodGet && (p == "/nodes/pve/status" || p == "/nodes/pve/apt/update" || p == "/nodes/pve/certificates/info" ||
+		p == "/cluster/backup" || strings.HasSuffix(p, "/firewall/options")) && !f.can(f.caller(r), "Sys.Audit", 0) {
+		fail(w, 403, "Permission check failed (/, Sys.Audit)")
+		return true
+	}
 	if need == "" || f.can(f.caller(r), need, vmid) {
 		return false
 	}

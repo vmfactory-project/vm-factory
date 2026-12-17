@@ -118,7 +118,7 @@
 "Mise à jour": "Update",
 "Mettre à jour": "Update",
 "Redémarrer": "Restart",
-"pas encore utilisable": "not usable yet",
+"non pris en charge": "not supported",
 "+ Ajouter un modèle": "+ Add a template",
 "Comment ajouter un modèle ?": "How to add a template?",
 "Mises à jour des VM du pool": "Updates of the pool VMs",
@@ -432,7 +432,10 @@
 "le premier compte existe déjà": "the first account already exists",
 "Avant de l'activer, ajoutez les règles qui autorisent votre accès (port 8006 et SSH depuis votre réseau et Tailscale) : un pare-feu activé sans règle peut vous couper l'accès à l'interface web.": "Before enabling it, add the rules that allow your access (port 8006 and SSH from your network and Tailscale): a firewall enabled without rules can cut you off from the web interface.",
 "VM Factory ne fait que lire ce serveur (aucune création, modification ni suppression). Pour un Proxmox que vous ne gérez pas vous-même ; modifiable ensuite depuis la liste des serveurs.": "VM Factory only reads this server (no creation, change or deletion). For a Proxmox you do not manage yourself; can be changed later from the server list.",
-"Lecture seule :": "Read only:"
+"Lecture seule :": "Read only:",
+"L'adresse que le serveur VM Factory (le conteneur) joint lui-même, en général l'adresse locale du nœud : https://192.0.2.10:8006. Pas une adresse Tailscale ou VPN de ce PC : le conteneur ne la joint pas. Le port 8006 est ajouté s'il manque.": "The address the VM Factory server (the container) reaches by itself, usually the node's local address: https://192.0.2.10:8006. Not a Tailscale or VPN address of this PC: the container cannot reach it. Port 8006 is added if missing.",
+"Aide sur l'adresse": "Help about the address",
+"Audit réduit : ce jeton ne peut pas lire tout le serveur (Sys.Audit). Seules les cases qu'il peut lire sont affichées.": "Reduced audit: this token cannot read the whole server (Sys.Audit). Only the checks it can read are shown."
 },
 "patterns": [
 [

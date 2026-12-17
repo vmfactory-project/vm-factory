@@ -141,8 +141,22 @@ func (c Config) AuditConfig() (Config, bool) {
 	return a, true
 }
 
+// NormalizeURL : adresse d'un Proxmox telle qu'utilisée partout (empreinte, connexion, jeton) : espaces et « / »
+// final retirés, port 8006 ajouté s'il manque (https://192.0.2.10 → https://192.0.2.10:8006). Une adresse qui ne
+// se lit pas est rendue telle quelle : la vérification qui suit la refusera avec un message clair.
+func NormalizeURL(raw string) string {
+	s := strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Port() != "" || (u.Path != "" && u.Path != "/") {
+		return s
+	}
+	u.Host = net.JoinHostPort(u.Hostname(), "8006")
+	return u.String()
+}
+
 // SetDefaults complète les valeurs facultatives (comme à la lecture du fichier).
 func (c *Config) SetDefaults() {
+	c.URL = NormalizeURL(c.URL)
 	if c.Name == "" {
 		c.Name = c.Node
 	}

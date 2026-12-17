@@ -605,11 +605,15 @@ func TestAudit(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	// Jeton sans droit de lecture : l'audit est indisponible (la page le grise)
+	// Jeton sans droit de lire tout le serveur : audit réduit aux cases lisibles (les cases refusées par Proxmox
+	// disparaissent, le rapport est marqué « partiel »)
 	fake.SetLevel("aucun")
-	if w := req("GET", "/api/audit?srv=demo", ""); !strings.Contains(w.Body.String(), `"configure":false`) {
+	if w := req("GET", "/api/audit?srv=demo", ""); !strings.Contains(w.Body.String(), `"partiel":true`) ||
+		!strings.Contains(w.Body.String(), `"id":"version"`) || strings.Contains(w.Body.String(), `"id":"pare-feu"`) ||
+		strings.Contains(w.Body.String(), "Lecture impossible") {
 		t.Fatalf("audit sans droit de lecture : %s", w.Body.String())
 	}
+
 	// Niveau « audit » : le jeton du serveur suffit (plus de jeton à part depuis 2d.9)
 	fake.SetLevel("audit")
 	s.forgetRights("demo")
