@@ -1,8 +1,0 @@
-name = "Docker"
-name_en = "Docker"
-description = "Installe Docker et Docker Compose (paquets Debian). Le compte de la VM peut utiliser docker sans sudo après une reconnexion."
-description_en = "Installs Docker and Docker Compose (Debian packages). The VM account can use docker without sudo after logging in again."
-version = "1.0"
-duration = "2 à 3 min"
-message = "Docker est installé. Déconnectez-vous puis reconnectez-vous à la VM pour utiliser « docker » sans sudo (ex. docker run hello-world)."
-message_en = "Docker is installed. Log out and back in to the VM to use “docker” without sudo (e.g. docker run hello-world)."
