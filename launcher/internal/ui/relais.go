@@ -49,6 +49,14 @@ func (s *Server) pxPage(w http.ResponseWriter, r *http.Request) {
 	case "/px/page.html":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(body))
+	case "/px/head.css":
+		h, err := serveur.PageHeadCSS()
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write([]byte(h))
 	case "/px/en.json":
 		b, err := serveur.PageEnglish()
 		if err != nil {

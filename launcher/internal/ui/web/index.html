@@ -114,23 +114,14 @@
   :root[data-mode=proxmox] .modetabs button[aria-selected=true] { background:#E57000; color:#141516; }
   :root[data-mode=proxmox] .themebtn { border-color:#3A3D42; }
   #pxview { min-height:calc(100vh - 120px); }
-  :root[data-mode=proxmox] header.top .in { max-width:none; padding:12px clamp(12px, 3.4vw, 64px); }
+  
   /* Éléments d'en-tête de la page Proxmox, déplacés dans l'en-tête du lanceur (mêmes règles que sa page) */
-  .pxhead { --bg:#1B1C1E; --card:#232528; --line:#2F3236; --line2:#3A3D42; --ink:#ECEDEF; --mute:#A9ADB3; --acc:#E57000; --ok:#5CC87A; --off:#8A8F96; --warn:#F4D06B;
+  .pxhead { --bg:#1B1C1E; --card:#232528; --line:#2F3236; --line2:#3A3D42; --ink:#ECEDEF; --mute:#A9ADB3; --acc:#E57000; --ok:#5CC87A; --off:#8A8F96; --warn:#F4D06B; --sub:#C4C8CE; --bad:#F7A08B; --red:#E0533D;
             align-items:center; gap:8px; color:var(--ink); font-size:14px; }
   .pxhead button { font:inherit; cursor:pointer; }
   .pxhead .mute { color:var(--mute); } .pxhead .small { font-size:12.5px; }
-  .pxhead .srvsel { position:relative; }
-  .pxhead .srvbtn { height:40px; display:flex; align-items:center; gap:10px; padding:0 14px; border-radius:8px; border:1px solid var(--line2); background:#222427; color:var(--ink); }
-  .pxhead .srvlist { position:absolute; top:46px; left:0; z-index:20; width:320px; background:var(--card); border:1px solid var(--line2); border-radius:10px; padding:6px; box-shadow:0 12px 32px rgba(0,0,0,.45); }
-  .pxhead .srvlist button { width:100%; display:flex; align-items:center; gap:10px; padding:10px; border-radius:8px; border:0; background:transparent; color:var(--ink); text-align:left; }
-  .pxhead .srvlist button.sel, .pxhead .srvlist button:hover { background:#2E3034; }
-  .pxhead .srvlist .foot { border-top:1px solid var(--line2); margin-top:6px; padding-top:6px; display:flex; flex-direction:column; gap:2px; }
-  .pxhead .user { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 12px; border:1px solid #34373B; border-radius:999px; font-size:13px; }
-  .pxhead .user button { background:transparent; border:0; color:#F2A65A; padding:6px 8px; }
-  .pxhead .rightsbtn { border:1px solid #34373B !important; border-radius:999px; color:var(--ink) !important; }
-  .pxhead .dot { display:inline-block; flex:none; width:8px; height:8px; border-radius:50%; background:var(--off); } .pxhead .dot.on { background:var(--ok); } .pxhead .dot.busy { background:var(--warn); }
-  .pxhead .ro { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; border:1px solid #F2A65A; color:#F2A65A; font-size:12px; font-weight:500; white-space:nowrap; }
+  /* Le reste (choix du serveur, compte, droits) : règles de la page Proxmox elle-même, chargées de /px/head.css */
+  header .pxhead .srvsel { margin-left:0; } header .pxhead .srvbtn { height:40px; } header .pxhead .srvlist { top:46px; z-index:20; } header .pxhead .user { margin-left:0; padding:4px 4px 4px 12px; }
   .pxhead [hidden] { display:none !important; }
   /* Premier réglage de l'onglet Proxmox, dans l'apparence Proxmox */
   .pxset { max-width:620px; margin:48px auto; padding:28px; background:#232528; border:1px solid #2F3236; border-radius:12px; display:flex; flex-direction:column; gap:14px; color:#ECEDEF; }
@@ -2084,6 +2075,7 @@ async function mountPx() {
     // Contenu embarqué dans le lanceur lui-même (pas de donnée du conteneur à ce stade)
     root.innerHTML = "<style>" + css + "</style>" + html;
   } catch (e) { pxMounted = false; host.replaceWith(Object.assign(host.cloneNode(false), { id: "pxhost" })); $("pxset").hidden = false; $("pxset").textContent = e.message; return; }
+  if (!document.getElementById("pxheadcss")) document.head.append(el("link", { id: "pxheadcss", rel: "stylesheet", href: "/px/head.css" }));
   // L'en-tête de la page rejoint celui du lanceur : choix du serveur à côté des onglets, compte à droite
   const sel = root.querySelector("header.top .srvsel"), usr = root.querySelector("header.top .user");
   if (sel) $("pxSrvSlot").append(sel);

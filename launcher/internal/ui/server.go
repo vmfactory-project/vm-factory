@@ -107,6 +107,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/px/page.html", s.pxPage)
 	mux.HandleFunc("/px/page.js", s.pxPage)
 	mux.HandleFunc("/px/en.json", s.pxPage)
+	mux.HandleFunc("/px/head.css", s.pxPage)
 	mux.HandleFunc("/px/api/", s.pxAPI)
 	mux.HandleFunc("/api/router/relay", s.api(s.routerRelay))
 	mux.HandleFunc("/api/router/dhcp", s.api(s.routerDHCP))

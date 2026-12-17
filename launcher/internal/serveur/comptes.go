@@ -132,6 +132,17 @@ func OpenAccounts(dir string) (*Accounts, error) {
 	return a, nil
 }
 
+// Names : noms des comptes.
+func (a *Accounts) Names() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := []string{}
+	for _, c := range a.list {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
 // Empty : vrai tant qu'aucun compte n'existe (première connexion).
 func (a *Accounts) Empty() bool {
 	a.mu.Lock()

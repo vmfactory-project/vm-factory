@@ -15,6 +15,51 @@ import (
 	"strings"
 )
 
+// PageHeadCSS : styles des éléments d'en-tête de la page (choix du serveur, compte, droits), que le lanceur place
+// dans SON en-tête, hors de la racine isolée. Ce sont les règles de la page elle-même, préfixées par « .pxhead » :
+// mêmes couleurs, mêmes états (serveur choisi, survol, « Retirer » en rouge…), sans copie à tenir à jour.
+func PageHeadCSS() (string, error) {
+	raw, err := webFS.ReadFile("web/index.html")
+	if err != nil {
+		return "", err
+	}
+	s := string(raw)
+	i, j := strings.Index(s, "<style>"), strings.Index(s, "</style>")
+	if i < 0 || j < i {
+		return "", errors.New("page du conteneur : styles introuvables")
+	}
+	keep := []string{".srvsel", ".srvbtn", ".srvlist", ".user", ".rightsbtn", ".ro ", ".ro{", ".dot"}
+	var b strings.Builder
+	for _, line := range strings.Split(s[i+len("<style>"):j], "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "@") || !strings.HasPrefix(t, ".") {
+			continue
+		}
+		hit := false
+		for _, k := range keep {
+			if strings.Contains(t, k) {
+				hit = true
+			}
+		}
+		if !hit {
+			continue
+		}
+		// Chaque règle de la ligne : « sel1, sel2 { … } » -> « .pxhead sel1, .pxhead sel2 { … } »
+		for _, rule := range strings.SplitAfter(t, "}") {
+			k := strings.Index(rule, "{")
+			if k < 0 {
+				continue
+			}
+			sels := strings.Split(rule[:k], ",")
+			for n := range sels {
+				sels[n] = ".pxhead " + strings.TrimSpace(sels[n])
+			}
+			b.WriteString(strings.Join(sels, ", ") + " " + strings.TrimSpace(rule[k:]) + "\n")
+		}
+	}
+	return b.String(), nil
+}
+
 // PageEnglish : dictionnaire anglais de la page (web/en.json : {"dict": {fr: en}, "patterns": [[regex, remplacement, drapeaux]]}).
 func PageEnglish() ([]byte, error) { return webFS.ReadFile("web/en.json") }
 
@@ -51,7 +96,8 @@ func PageParts() (css, body, js string, err error) {
 	}
 	css = strings.NewReplacer(":root", ":host", "\n  body {", "\n  :host {", ".editing ", ":host(.editing) ").Replace(css)
 	// En mode intégré, l'en-tête de la page est celui du lanceur ; les écrans de connexion tiennent sous lui.
-	css += "\n  :host { display:block; min-height:calc(100vh - 120px); }\n  :host header.top { display:none; }\n" +
+	// Mêmes marges que la partie « Local » du lanceur (contenu centré, 1840 px au plus, 24 px sur les côtés)
+	css += "\n  :host { display:block; min-height:calc(100vh - 120px); --side:24px; }\n  :host main { max-width:1840px; margin:0 auto; }\n  :host header.top { display:none; }\n" +
 		"  :host .gate { min-height:calc(100vh - 120px); border-top:0; }\n  :host .gate .brand, :host .gate footer { display:none; }\n"
 	js = "(function () {\n" + js + "\n})();\n"
 	return css, body, js, nil

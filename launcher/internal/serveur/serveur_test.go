@@ -496,12 +496,18 @@ func TestAddRemoveServer(t *testing.T) {
 	if w := call(h, "POST", "/api/serveurs/ajouter", form(settings+`,"empreinte":"`+fp+`"`), tok, true); w.Code != 400 {
 		t.Fatalf("doublon accepté : %d", w.Code)
 	}
-	// Retirer : fichier supprimé, serveur absent de la liste
+	// Retirer : fichier supprimé, serveur absent de la liste, et aucune disposition gardée pour lui
+	lay := s.layoutFile(LocalAccount, "atelier")
+	_ = os.MkdirAll(filepath.Dir(lay), 0o700)
+	_ = os.WriteFile(lay, []byte(`{}`), 0o600)
 	if w := call(h, "POST", "/api/serveurs/retirer", `{"id":"atelier"}`, tok, true); w.Code != 200 {
 		t.Fatalf("retrait : %d %s", w.Code, w.Body.String())
 	}
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Fatal("fichier toujours présent après retrait")
+	}
+	if _, err := os.Stat(lay); !os.IsNotExist(err) {
+		t.Fatal("disposition du serveur toujours présente après retrait")
 	}
 	if w := call(h, "GET", "/api/serveurs", "", tok, true); strings.Contains(w.Body.String(), "atelier") {
 		t.Fatalf("serveur toujours listé : %s", w.Body.String())

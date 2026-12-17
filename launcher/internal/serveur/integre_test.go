@@ -23,6 +23,10 @@ func TestPagePartsAndEnglish(t *testing.T) {
 	if strings.Contains(body, "<script") || !strings.HasPrefix(js, "(function () {") || !strings.Contains(js, "window.VMF_INTEGRE") || !strings.Contains(js, "start();") {
 		t.Fatal("script mal découpé")
 	}
+	head, err := PageHeadCSS()
+	if err != nil || !strings.Contains(head, ".pxhead .srvlist .foot button.danger") || strings.Contains(head, "@media") {
+		t.Fatalf("styles d'en-tête : %v\n%s", err, head)
+	}
 	b, err := PageEnglish()
 	if err != nil {
 		t.Fatal(err)

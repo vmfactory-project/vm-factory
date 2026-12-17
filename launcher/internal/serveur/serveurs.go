@@ -198,6 +198,12 @@ func (s *Server) removeServer(w http.ResponseWriter, r *http.Request, _ string) 
 				return
 			}
 		}
+		// Aucune trace du serveur retiré : ses dispositions (tous les comptes) partent avec lui
+		if s.DataDir != "" {
+			for _, acc := range append(s.Accounts.Names(), LocalAccount) {
+				_ = os.Remove(s.layoutFile(acc, p.ID))
+			}
+		}
 		s.Servers = append(s.Servers[:i:i], s.Servers[i+1:]...)
 		writeJSON(w, map[string]bool{"ok": true})
 		return
