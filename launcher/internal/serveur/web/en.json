@@ -438,9 +438,28 @@
 "Audit réduit : ce jeton ne peut pas lire tout le serveur (Sys.Audit). Seules les cases qu'il peut lire sont affichées.": "Reduced audit: this token cannot read the whole server (Sys.Audit). Only the checks it can read are shown.",
 "non lisible avec les droits de ce jeton (Sys.Audit)": "not readable with this token's rights (Sys.Audit)",
 "Aucun compte visible avec les droits de ce jeton (User.Modify ou Sys.Audit nécessaire) : la liste ne peut pas être vérifiée.": "No account visible with this token's rights (User.Modify or Sys.Audit needed): the list cannot be checked.",
-"Ce jeton appartient à votre propre compte Proxmox, pas à un compte de VM Factory : VM Factory ne peut pas changer ses droits. Ils se règlent dans Proxmox, par l'administrateur de ce serveur (Centre de données > Permissions).": "This token belongs to your own Proxmox account, not to a VM Factory account: VM Factory cannot change its rights. They are set in Proxmox, by this server's administrator (Datacenter > Permissions)."
+"Ce jeton appartient à votre propre compte Proxmox, pas à un compte de VM Factory : VM Factory ne peut pas changer ses droits. Ils se règlent dans Proxmox, par l'administrateur de ce serveur (Centre de données > Permissions).": "This token belongs to your own Proxmox account, not to a VM Factory account: VM Factory cannot change its rights. They are set in Proxmox, by this server's administrator (Datacenter > Permissions).",
+"Création impossible sur ce serveur : ce jeton ne peut pas envoyer le CD de réglages de la VM sur le stockage des ISO (droit Datastore.AllocateTemplate).": "Creation impossible on this server: this token cannot send the VM's settings CD to the ISO storage (Datastore.AllocateTemplate right).",
+"Ce jeton n'a pas ce droit sur le pool : seul l'administrateur de ce Proxmox peut le donner.": "This token does not have this right on the pool: only this Proxmox's administrator can grant it.",
+"Démarrer et arrêter les VM": "Start and stop VMs",
+"Supprimer des VM": "Delete VMs",
+"Créer des VM (envoi d'ISO refusé)": "Create VMs (ISO upload refused)",
+"Créer des VM": "Create VMs",
+"Mettre à jour les VM": "Update VMs",
+"Sauvegarder les VM": "Back up VMs",
+"Lire tout le serveur (audit complet)": "Read the whole server (full audit)"
 },
 "patterns": [
+[
+"^Ce que ce jeton permet sur le pool (.*)$",
+"What this token allows on the pool $1",
+""
+],
+[
+"^Ce jeton n'a pas le droit (\\S+) sur le pool : seul l'administrateur de ce Proxmox peut le donner\\.$",
+"This token does not have the $1 right on the pool: only this Proxmox's administrator can grant it.",
+""
+],
 [
 "^(préparation du Proxmox : )?ce compte n'est pas administrateur de ce Proxmox : la méthode automatique crée un compte, des rôles et un jeton, ce qu'il n'a pas le droit de faire ; la préparation s'est arrêtée au premier refus\\. Sur un Proxmox que vous n'administrez pas, utilisez « Faire manuellement » avec un jeton créé dans votre propre compte \\((.+)\\)$",
 "this account is not an administrator of this Proxmox: the automatic method creates an account, roles and a token, which it is not allowed to do; the preparation stopped at the first refusal. On a Proxmox you do not administer, use “Do it manually” with a token created in your own account ($2)",

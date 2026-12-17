@@ -136,6 +136,12 @@ type Rights struct {
 	Root         bool   `json:"root"`              // droits complets
 	Unverifiable bool   `json:"invérifiable,omitempty"`
 	ReadOnly     bool   `json:"lecture_seule,omitempty"` // lecture seule réglée dans la page : rien n'est créé ni modifié
+	// Droits action par action sur le pool (lus dans la même réponse de Proxmox : aucune requête de plus). Ils
+	// servent aux jetons « personnalisés » (ex. compte personnel sur un Proxmox qu'on n'administre pas).
+	Power     bool `json:"marche"`      // démarrer, arrêter (VM.PowerMgmt)
+	Delete    bool `json:"suppression"` // supprimer (VM.Allocate)
+	ISOUpload bool `json:"envoi_iso"`   // envoyer un CD sur le stockage des ISO (Datastore.AllocateTemplate)
+	Create    bool `json:"creation"`    // créer une VM : cloner + disque + CD de réglages
 }
 
 // Permissions : droits effectifs du jeton, par chemin (GET /access/permissions).
@@ -151,12 +157,16 @@ func (c *Client) Permissions() (map[string]map[string]int, error) {
 	return out, nil
 }
 
-// has : le droit est-il accordé sur ce chemin ou sur l'un de ses parents (droits propagés) ?
+// has : le droit est-il accordé sur ce chemin ou sur l'un de ses parents ? Dans la réponse de Proxmox, la valeur
+// n'est pas « oui/non » : 1 = le droit se propage aux chemins du dessous, 0 = il vaut pour ce chemin seulement.
+// Sur le chemin demandé, les deux comptent ; sur un parent, seul un droit propagé (1) compte.
 func has(perms map[string]map[string]int, path, priv string) bool {
+	exact := true
 	for {
-		if perms[path][priv] == 1 {
+		if v, ok := perms[path][priv]; ok && (exact || v == 1) {
 			return true
 		}
+		exact = false
 		if path == "/" || path == "" {
 			return false
 		}
@@ -170,7 +180,7 @@ func has(perms map[string]map[string]int, path, priv string) bool {
 }
 
 // ComputeRights : traduit les droits effectifs en fonctions de VM Factory.
-func ComputeRights(perms map[string]map[string]int, pool string) Rights {
+func ComputeRights(perms map[string]map[string]int, pool, vmStore, isoStore string) Rights {
 	pp := "/pool/" + pool
 	any := func(priv string, paths ...string) bool {
 		for _, p := range paths {
@@ -188,7 +198,12 @@ func ComputeRights(perms map[string]map[string]int, pool string) Rights {
 		BackupAll:  has(perms, "/vms", "VM.Backup"),
 		AllVMs:     has(perms, "/vms", "VM.Allocate") && has(perms, "/vms", "VM.GuestAgent.Unrestricted"),
 		Root:       has(perms, "/", "Permissions.Modify") && has(perms, "/", "Sys.Modify"),
+		Power:      any("VM.PowerMgmt", pp, "/vms"),
+		Delete:     any("VM.Allocate", pp, "/vms"),
+		ISOUpload:  isoStore != "" && has(perms, "/storage/"+isoStore, "Datastore.AllocateTemplate"),
 	}
+	r.Create = r.ISOUpload && any("VM.Clone", pp, "/vms") && any("VM.Allocate", pp, "/vms") &&
+		(vmStore == "" || has(perms, "/storage/"+vmStore, "Datastore.AllocateSpace"))
 	switch {
 	case r.Audit && r.Root:
 		r.Level = "root"

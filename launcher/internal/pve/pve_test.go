@@ -388,13 +388,37 @@ func TestComputeRights(t *testing.T) {
 				perms[a.Path][p] = 1
 			}
 		}
-		if r := ComputeRights(perms, "vmfactory"); r.Level != level {
+		r := ComputeRights(perms, "vmfactory", "local-lvm", "local")
+		if r.Level != level {
 			t.Errorf("niveau %s lu comme %q (%+v)", level, r.Level, r)
+		}
+		if LevelIndex(level) >= 1 && !(r.Power && r.Delete && r.ISOUpload && r.Create) {
+			t.Errorf("niveau %s : actions incomplètes (%+v)", level, r)
 		}
 	}
 	// Ancien jeton principal (avant 2d.9) : lecture des nœuds seulement + pool -> pas d'audit, VM oui
 	old := map[string]map[string]int{"/nodes": {"Sys.Audit": 1}, "/pool/vmfactory": {"VM.Clone": 1, "VM.Allocate": 1, "VM.PowerMgmt": 1}}
-	if r := ComputeRights(old, "vmfactory"); r.Audit || !r.VMs || r.Update || r.Level != "" {
+	if r := ComputeRights(old, "vmfactory", "", ""); r.Audit || !r.VMs || r.Update || r.Level != "" {
 		t.Errorf("ancien jeton : %+v", r)
+	}
+	// Compte personnel sur un Proxmox qu'on n'administre pas : droits donnés SANS propagation (valeur 0) sur le pool,
+	// pas de Sys.Audit ni d'envoi d'ISO. Les 0 comptent sur le chemin lui-même (bug corrigé en 2g.9).
+	perso := map[string]map[string]int{
+		"/pool/perso":           {"VM.Clone": 0, "VM.Allocate": 0, "VM.PowerMgmt": 0, "VM.GuestAgent.Unrestricted": 0, "VM.Snapshot": 0, "VM.Backup": 0},
+		"/storage/disques":      {"Datastore.AllocateSpace": 0},
+		"/storage/iso":          {"Datastore.AllocateSpace": 0},
+		"/pool/autre":           {"VM.Allocate": 1},
+		"/sdn/zones/zone-perso": {"SDN.Use": 0},
+	}
+	r := ComputeRights(perso, "perso", "disques", "iso")
+	if r.Audit || !r.VMs || !r.Power || !r.Delete || !r.Update || !r.BackupPool || r.ISOUpload || r.Create || r.Level != "" {
+		t.Errorf("compte personnel : %+v", r)
+	}
+	// Un droit non propagé (0) sur un parent ne vaut pas pour ses enfants
+	if has(map[string]map[string]int{"/vms": {"VM.Allocate": 0}}, "/vms/100", "VM.Allocate") {
+		t.Error("droit non propagé appliqué à un enfant")
+	}
+	if !has(map[string]map[string]int{"/vms": {"VM.Allocate": 1}}, "/vms/100", "VM.Allocate") {
+		t.Error("droit propagé non appliqué à un enfant")
 	}
 }

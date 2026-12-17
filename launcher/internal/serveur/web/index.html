@@ -175,6 +175,10 @@
   label { display:flex; flex-direction:column; gap:4px; font-size:12.5px; color:var(--sub); }
   /* « ? » d'aide : rond, pas cliquable ; l'explication s'ouvre au survol (ou au clavier, par la touche Tab) */
   .lblrow { display:flex; align-items:center; gap:6px; }
+  /* fenêtre Droits : ce que le jeton permet, une ligne par action */
+  .rglist { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px 16px; font-size:12.5px; color:var(--sub); margin:0 0 12px; }
+  .rglist .t { grid-column:1 / -1; color:var(--ink); font-weight:600; margin-bottom:2px; }
+  .rglist .y::before { content:"✓ "; color:var(--ok); font-weight:700; } .rglist .n::before { content:"✗ "; color:var(--bad); font-weight:700; }
   .qhelp { position:relative; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border-radius:50%;
            border:1px solid var(--mute); color:var(--mute); font-size:11px; font-weight:700; line-height:1; cursor:help; user-select:none; }
   .qhelp .tiptext { display:none; position:absolute; top:22px; left:-150px; z-index:20; width:320px; padding:10px 12px; border-radius:8px;
@@ -417,6 +421,7 @@
         <p class="small mute" id="rgHelp" style="margin:2px 0 8px">Niveau actuel : <b id="rgNow"></b>. Cochez le niveau le plus haut que vous accordez : les niveaux inférieurs sont compris.
           Le jeton reste le même : seuls ses droits changent.</p>
         <p class="small mute" style="margin:0 0 8px">Compte Proxmox de ce serveur : <span class="mono" id="rgUser"></span><span id="rgClu"></span></p>
+        <div class="rglist" id="rgList"></div>
         <div class="levels" id="rgLevels"></div></div>
       <div id="rgAuto" class="full form">
         <p class="small mute full" style="margin:0">Un jeton ne peut pas changer ses propres droits : VM Factory se connecte une fois avec un compte administrateur de Proxmox.
@@ -841,7 +846,11 @@ function renderVMs(d) {
       el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : (on && !job ? "en attente…" : "—")),
       el("div", { class: "acts" }, cons, power, del)));
   }
-  if (!R.vms) for (const b of box.querySelectorAll("button")) lockButton(b, NEED_VMS);
+  // Droits action par action (lus dans la même réponse de Proxmox) : seul ce que le jeton ne peut pas faire est grisé
+  for (const b of box.querySelectorAll("button.act")) {
+    const del = b.classList.contains("danger");
+    if (del ? !R.suppression : !R.marche) lockButton(b, needFor(del ? "VM.Allocate" : "VM.PowerMgmt"));
+  }
 }
 
 async function act(v, action) {
@@ -1385,6 +1394,14 @@ const setLvlCmd = (root, id) => { for (const e of root.querySelectorAll(".m-lvl"
 // Fonctions grisées faute de droits : visibles, non cliquables, avec la raison au survol.
 const NEED_RO = "Ce serveur est en lecture seule : VM Factory n'y crée ni ne modifie aucune VM. Pour changer : menu des serveurs (en haut à gauche).";
 let NEED_VMS = "";
+// needFor : pourquoi une action est grisée. Compte de VM Factory : niveau à accorder ; jeton personnel : seul
+// l'administrateur du Proxmox peut donner le droit.
+function needFor(priv) {
+  if (R.lecture_seule) return NEED_RO;
+  if (vmfAccount()) return NEED_LEVEL;
+  return "Ce jeton n'a pas le droit " + priv + " sur le pool : seul l'administrateur de ce Proxmox peut le donner.";
+}
+const NEED_ISO = "Création impossible sur ce serveur : ce jeton ne peut pas envoyer le CD de réglages de la VM sur le stockage des ISO (droit Datastore.AllocateTemplate).";
 const NEED_LEVEL = "Pour utiliser cette fonction, accordez au jeton le niveau « Création et gestion des VM de VM Factory » (bouton « Droits » en haut à droite).";
 const NEED_AUDIT = "Ce jeton ne peut pas lire tout le serveur : ouvrez « Droits » en haut à droite et appliquez le niveau voulu.";
 // Compte qui n'est pas celui de VM Factory (jeton personnel, droits donnés par l'administrateur du serveur) : VM Factory
@@ -1399,19 +1416,20 @@ function lock(node, locked, msg) { node.classList.toggle("locked", locked); node
 function lockButton(b, msg) { b.disabled = true; b.dataset.lock = "1"; if (b.parentElement) b.parentElement.title = msg; }
 function applyRights(r) {
   R = r || {};
-  NEED_VMS = R.lecture_seule ? NEED_RO : NEED_LEVEL;
+  NEED_VMS = R.lecture_seule ? NEED_RO : (vmfAccount() ? NEED_LEVEL : "Ce jeton n'a pas ce droit sur le pool : seul l'administrateur de ce Proxmox peut le donner.");
   if (current) current.lecture_seule = !!R.lecture_seule;
   $("srvRO").hidden = !R.lecture_seule;
   $("rightsBtn").hidden = false;
   $("rightsBtn").textContent = "Droits : " + (R["invérifiable"] ? "non vérifiés" : (levelShort[R.niveau] || "personnalisés"));
   $("rightsBtn").title = R["invérifiable"] ? "Proxmox n'a pas répondu : droits non vérifiés pour l'instant (rien n'est grisé)." : "Ce que VM Factory a le droit de faire sur ce serveur";
-  lock($("createForm").closest(".card"), !R.vms, NEED_VMS);
+  const createWhy = R.lecture_seule ? NEED_RO : (R.marche && !R.envoi_iso ? NEED_ISO : needFor("VM.Clone"));
+  lock($("createForm").closest(".card"), !R.creation, createWhy);
   // Onglet « Mes VM » : toujours ouvert. Sans le niveau « Création et gestion des VM de VM Factory » (ou en lecture
   // seule), on y consulte les VM du pool : création, boutons d'action et mises à jour restent grisés.
   const tab = $("modeCreate");
   tab.disabled = false; delete tab.dataset.lock; $("modeCreateWrap").title = "";
-  $("modelOpen").disabled = !R.vms; $("modelOpen").title = R.vms ? "" : NEED_VMS;
-  if (!R.vms) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = NEED_VMS; } else delete $("modelOpen").dataset.lock;
+  $("modelOpen").disabled = !R.creation; $("modelOpen").title = R.creation ? "" : createWhy;
+  if (!R.creation) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = createWhy; } else delete $("modelOpen").dataset.lock;
 }
 
 // Fenêtre « Droits »
@@ -1426,6 +1444,13 @@ $("rightsBtn").addEventListener("click", () => {
   setLvlCmd($("rightsDlg"), rgPicker.get());
   for (const id of ["rgPw", "rgCode"]) $(id).value = "";
   rgManual = false; rgShowMode(); showErr("rgErr");
+  // Ce que le jeton permet réellement sur le pool (droits lus action par action)
+  const pool = last && last.serveur ? last.serveur.pool : "";
+  $("rgList").replaceChildren(el("div", { class: "t" }, "Ce que ce jeton permet sur le pool " + pool),
+    ...[["Démarrer et arrêter les VM", R.marche], ["Supprimer des VM", R.suppression],
+      [R.marche && !R.envoi_iso ? "Créer des VM (envoi d'ISO refusé)" : "Créer des VM", R.creation],
+      ["Mettre à jour les VM", R.maj], ["Sauvegarder les VM", R.sauvegarde_pool], ["Lire tout le serveur (audit complet)", R.audit]]
+      .map(([txt, ok]) => el("div", { class: ok ? "y" : "n" }, txt)));
   // Compte qui n'est pas celui de VM Factory (jeton personnel) : rien à régler ici, seulement l'explication
   const ext = !vmfAccount();
   $("rgExt").hidden = !ext;

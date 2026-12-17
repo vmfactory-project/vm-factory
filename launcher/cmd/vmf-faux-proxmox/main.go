@@ -38,9 +38,13 @@ func main() {
 	listen := flag.String("ecoute", "127.0.0.1:18006", "adresse et port du faux Proxmox")
 	declare := flag.Bool("declarer", true, "déclarer ce faux Proxmox dans le dossier des données (false : à ajouter depuis la page)")
 	cluster := flag.String("cluster", "", "simuler un cluster de ce nom, avec un deuxième nœud « pve2 » (vide : Proxmox seul)")
+	level := flag.String("niveau", "", "droits de départ du jeton (vide : « vmfactory » ; « perso » : compte personnel sur un Proxmox qu'on n'administre pas)")
 	flag.Parse()
 
 	fake := fauxpve.New(fakeToken, fakeSecret)
+	if *level != "" {
+		fake.SetLevel(*level)
+	}
 	if *cluster != "" {
 		fake.Cluster, fake.ExtraNodes = *cluster, []string{"pve2"}
 	}
@@ -84,7 +88,11 @@ func main() {
 		fmt.Println("Serveur déclaré pour VM Factory :", file)
 	}
 	fmt.Println("Compte administrateur (méthode automatique, bouton « Droits ») :", "root@pam / "+fauxpve.RootPassword)
-	fmt.Println("Droits de départ du jeton : niveau « VM de VM Factory ».")
+	if *level == "" {
+		fmt.Println("Droits de départ du jeton : niveau « VM de VM Factory ».")
+	} else {
+		fmt.Printf("Droits de départ du jeton : niveau « %s ».\n", *level)
+	}
 	fmt.Println("Les VM « créées » n'existent qu'en mémoire : elles disparaissent quand on arrête ce programme.")
 	fmt.Println("Laissez cette fenêtre ouverte, puis lancez vmf-serveur dans une autre (Ctrl+C ici pour arrêter).")
 	select {}

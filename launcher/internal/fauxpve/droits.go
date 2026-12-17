@@ -25,7 +25,12 @@ const (
 	TFACode      = "123456"
 )
 
-type aclEntry struct{ path, ugid, role string }
+// aclEntry : un rôle sur un chemin ; noprop : droit NON propagé (case « Propager » décochée dans Proxmox), comme
+// les droits d'un compte personnel sur un Proxmox qu'on n'administre pas.
+type aclEntry struct {
+	path, ugid, role string
+	noprop           bool
+}
 
 func randHex(n int) string {
 	b := make([]byte, n)
@@ -45,6 +50,10 @@ func (f *Fake) initAccess() {
 		"Administrator": all,
 		pve.RoleVMs:     set(pve.VMPrivs...),
 		pve.RoleISO:     set("Datastore.Allocate"),
+		// niveau « perso » : compte personnel sur un Proxmox qu'on n'administre pas (droits sur son pool, pas de
+		// lecture du serveur, pas d'envoi d'ISO)
+		"PersoVM":       set("VM.Allocate", "VM.Clone", "VM.Audit", "VM.PowerMgmt", "VM.Console", "VM.Config.CDROM", "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Disk", "VM.Config.Network", "VM.Config.Options", "VM.Config.HWType", "VM.Config.Cloudinit", "VM.GuestAgent.Audit", "VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted", "VM.Snapshot", "VM.Backup", "Pool.Audit", "Pool.Allocate"),
+		"PersoStockage": set("Datastore.AllocateSpace"),
 	}
 	f.users = map[string]bool{"root@pam": true, pve.ServiceUser: true}
 	f.tokens = map[string]string{} // en-tête accepté -> identifiant du jeton (jetons créés par la préparation)
@@ -67,9 +76,15 @@ func (f *Fake) SetLevel(level string) {
 			keep = append(keep, a)
 		}
 	}
+	if level == "perso" {
+		for _, a := range []aclEntry{{"/pool/vmfactory", pve.ServiceUser, "PersoVM", true}, {"/storage/local-lvm", pve.ServiceUser, "PersoStockage", true},
+			{"/storage/local", pve.ServiceUser, "PersoStockage", true}, {"/sdn/zones/localnetwork", pve.ServiceUser, "PersoStockage", true}} {
+			keep = append(keep, a)
+		}
+	}
 	if pve.LevelIndex(level) >= 0 { // niveau inconnu (ex. « aucun ») : plus aucun droit
 		for _, a := range pve.ACLPlan(level, "vmfactory", "local-lvm", "local") {
-			keep = append(keep, aclEntry{a.Path, pve.ServiceUser, a.Role})
+			keep = append(keep, aclEntry{a.Path, pve.ServiceUser, a.Role, false})
 		}
 	}
 	f.acl = keep
@@ -78,17 +93,21 @@ func (f *Fake) SetLevel(level string) {
 // perms : droits effectifs du compte, par chemin, comme /access/permissions (chemins des ACL + VM du pool).
 func (f *Fake) perms(user string) map[string]map[string]int {
 	out := map[string]map[string]int{}
-	add := func(path string, role string) {
+	add := func(path string, role string, noprop bool) {
 		if out[path] == nil {
 			out[path] = map[string]int{}
 		}
 		for p := range f.roles[role] {
-			out[path][p] = 1
+			if noprop && out[path][p] != 1 {
+				out[path][p] = 0 // accordé sur ce chemin seulement (Proxmox renvoie 0)
+			} else {
+				out[path][p] = 1
+			}
 		}
 	}
 	for _, a := range f.acl {
 		if a.ugid == user {
-			add(a.path, a.role)
+			add(a.path, a.role, a.noprop)
 		}
 	}
 	// Proxmox propage /pool/<pool> aux membres du pool : /vms/<id>
@@ -96,7 +115,7 @@ func (f *Fake) perms(user string) map[string]map[string]int {
 		if a.ugid == user && strings.HasPrefix(a.path, "/pool/") {
 			for _, v := range f.vms {
 				if v.Pool == strings.TrimPrefix(a.path, "/pool/") {
-					add("/vms/"+strconv.Itoa(v.VMID), a.role)
+					add("/vms/"+strconv.Itoa(v.VMID), a.role, a.noprop)
 				}
 			}
 		}
@@ -106,13 +125,25 @@ func (f *Fake) perms(user string) map[string]map[string]int {
 
 // can : le compte a-t-il ce droit sur cette VM ?
 func (f *Fake) can(user, priv string, vmid int) bool {
+	return f.canPath(user, "/vms/"+strconv.Itoa(vmid), priv)
+}
+
+// canPath : comme Proxmox, un droit vaut sur son chemin (0 ou 1) et sur les chemins du dessous s'il est propagé (1).
+func (f *Fake) canPath(user, path, priv string) bool {
 	p := f.perms(user)
-	for _, path := range []string{"/vms/" + strconv.Itoa(vmid), "/vms", "/"} {
-		if p[path][priv] == 1 {
+	for exact := true; ; exact = false {
+		if v, ok := p[path][priv]; ok && (exact || v == 1) {
 			return true
 		}
+		if path == "/" {
+			return false
+		}
+		if i := strings.LastIndex(path, "/"); i > 0 {
+			path = path[:i]
+		} else {
+			path = "/"
+		}
 	}
-	return false
 }
 
 // who : qui appelle ? « main », « audit », « maj », « admin » ou « » (refusé).
@@ -169,6 +200,12 @@ func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []s
 	if p == "/nodes/pve/vzdump" && r.Method == http.MethodPost {
 		vmid, _ = strconv.Atoi(r.PostForm.Get("vmid"))
 		need = "VM.Backup"
+	}
+	// Envoi d'un fichier sur un stockage : Datastore.AllocateTemplate sur ce stockage, comme le vrai Proxmox
+	if r.Method == http.MethodPost && len(parts) == 5 && parts[0] == "nodes" && parts[2] == "storage" && parts[4] == "upload" &&
+		!f.canPath(f.caller(r), "/storage/"+parts[3], "Datastore.AllocateTemplate") {
+		fail(w, 403, "Permission check failed (/storage/"+parts[3]+", Datastore.AllocateTemplate)")
+		return true
 	}
 	// Lectures de tout le serveur (audit, état du nœud) : Sys.Audit sur « / », comme le vrai Proxmox
 	if r.Method == http.MethodGet && (p == "/nodes/pve/status" || p == "/nodes/pve/apt/update" || p == "/nodes/pve/certificates/info" ||
@@ -299,11 +336,11 @@ func (f *Fake) access(w http.ResponseWriter, r *http.Request, p, who string) boo
 	case p == "/access/acl" && r.Method == http.MethodGet:
 		out := []map[string]interface{}{}
 		for _, a := range f.acl {
-			out = append(out, map[string]interface{}{"path": a.path, "type": "user", "ugid": a.ugid, "roleid": a.role, "propagate": 1})
+			out = append(out, map[string]interface{}{"path": a.path, "type": "user", "ugid": a.ugid, "roleid": a.role, "propagate": map[bool]int{true: 0, false: 1}[a.noprop]})
 		}
 		reply(w, out)
 	case p == "/access/acl" && r.Method == http.MethodPut:
-		e := aclEntry{r.PostForm.Get("path"), r.PostForm.Get("users"), r.PostForm.Get("roles")}
+		e := aclEntry{r.PostForm.Get("path"), r.PostForm.Get("users"), r.PostForm.Get("roles"), r.PostForm.Get("propagate") == "0"}
 		var keep []aclEntry
 		for _, a := range f.acl {
 			if a != e {
