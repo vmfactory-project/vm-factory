@@ -146,6 +146,22 @@ func normFP(s string) string {
 	return strings.ToUpper(strings.NewReplacer(":", "", " ", "").Replace(strings.TrimSpace(s)))
 }
 
+// PinnedTLS : configuration TLS qui n'accepte QUE le certificat dont l'empreinte est pin (certificat privé validé
+// par l'utilisateur). what : ce qu'il faut revalider en cas de changement (message d'erreur).
+func PinnedTLS(pin, what string) *tls.Config {
+	want := normFP(pin)
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: true, // remplacé par la comparaison d'empreinte ci-dessous
+		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+			if len(raw) == 0 || normFP(Fingerprint(raw[0])) != want {
+				return errors.New("le certificat du serveur a changé (empreinte différente de celle validée) : vérifiez-le, puis validez la nouvelle empreinte dans " + what)
+			}
+			return nil
+		},
+	}
+}
+
 // NewPinned : client HTTPS qui n'accepte QUE le certificat dont l'empreinte est pin (certificat privé validé par
 // l'utilisateur). pin vide : vérification normale (certificats du système).
 func NewPinned(base, pin string) (*Client, error) {
@@ -153,19 +169,68 @@ func NewPinned(base, pin string) (*Client, error) {
 	if err != nil || pin == "" {
 		return c, err
 	}
-	want := normFP(pin)
-	tr := c.HTTP.Transport.(*http.Transport)
-	tr.TLSClientConfig = &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true, // remplacé par la comparaison d'empreinte ci-dessous
-		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-			if len(raw) == 0 || normFP(Fingerprint(raw[0])) != want {
-				return errors.New("le certificat du serveur a changé (empreinte différente de celle validée) : vérifiez-le, puis validez la nouvelle empreinte dans « Source des images »")
-			}
-			return nil
-		},
-	}
+	c.HTTP.Transport.(*http.Transport).TLSClientConfig = PinnedTLS(pin, "« Source des images »")
 	return c, nil
+}
+
+// readCert lit le certificat d'un serveur HTTPS sans s'y fier : empreinte, et reconnu ou non par le système.
+func readCert(u *url.URL) (fp string, trusted bool, err error) {
+	host := u.Host
+	if u.Port() == "" {
+		host = net.JoinHostPort(u.Hostname(), "443")
+	}
+	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", host,
+		&tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) // on lit le certificat, on ne s'y fie pas encore
+	if err != nil {
+		return "", false, errors.New("serveur injoignable : " + err.Error())
+	}
+	cs := conn.ConnectionState()
+	conn.Close()
+	if len(cs.PeerCertificates) == 0 {
+		return "", false, errors.New("aucun certificat présenté")
+	}
+	leaf := cs.PeerCertificates[0]
+	inter := x509.NewCertPool()
+	for _, c := range cs.PeerCertificates[1:] {
+		inter.AddCert(c)
+	}
+	_, verr := leaf.Verify(x509.VerifyOptions{DNSName: u.Hostname(), Intermediates: inter})
+	return Fingerprint(leaf.Raw), verr == nil, nil
+}
+
+// ProbeProxmox interroge une page VM Factory sur Proxmox (vmf-serveur) sans lui faire confiance d'avance : certificat
+// présenté, reconnu ou non, et réponse de sa page d'état. Rien n'est enregistré.
+func ProbeProxmox(base string) ProbeResult {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	r := ProbeResult{URL: base}
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		r.Error = "adresse invalide : elle doit commencer par https:// (ex. https://192.0.2.50)"
+		return r
+	}
+	r.HTTPS = true
+	if r.Fingerprint, r.Trusted, err = readCert(u); err != nil {
+		r.Error = err.Error()
+		return r
+	}
+	tr := &http.Transport{TLSClientConfig: PinnedTLS(r.Fingerprint, "l'onglet Proxmox")}
+	if r.Trusted {
+		tr = &http.Transport{}
+	}
+	req, _ := http.NewRequest(http.MethodGet, base+"/api/etat", nil)
+	req.Header.Set("X-VMF", "1")
+	resp, err := (&http.Client{Transport: tr, Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		r.Error = "serveur injoignable : " + err.Error()
+		return r
+	}
+	defer resp.Body.Close()
+	var st map[string]json.RawMessage
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&st) != nil {
+		r.Error = "cette adresse ne répond pas comme une page VM Factory sur Proxmox"
+		return r
+	}
+	return r
 }
 
 // ProbeResult : ce que l'on montre à l'utilisateur avant d'adopter un serveur.
@@ -191,30 +256,10 @@ func Probe(base string) ProbeResult {
 	pin := ""
 	if u.Scheme == "https" {
 		r.HTTPS = true
-		host := u.Host
-		if u.Port() == "" {
-			host = net.JoinHostPort(u.Hostname(), "443")
-		}
-		conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", host,
-			&tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) // on lit le certificat, on ne s'y fie pas encore
-		if err != nil {
-			r.Error = "serveur injoignable : " + err.Error()
+		if r.Fingerprint, r.Trusted, err = readCert(u); err != nil {
+			r.Error = err.Error()
 			return r
 		}
-		cs := conn.ConnectionState()
-		conn.Close()
-		if len(cs.PeerCertificates) == 0 {
-			r.Error = "aucun certificat présenté"
-			return r
-		}
-		leaf := cs.PeerCertificates[0]
-		r.Fingerprint = Fingerprint(leaf.Raw)
-		inter := x509.NewCertPool()
-		for _, c := range cs.PeerCertificates[1:] {
-			inter.AddCert(c)
-		}
-		_, verr := leaf.Verify(x509.VerifyOptions{DNSName: u.Hostname(), Intermediates: inter})
-		r.Trusted = verr == nil
 		if !r.Trusted {
 			pin = r.Fingerprint
 		}

@@ -20,6 +20,9 @@ type Settings struct {
 	URL     string `json:"url,omitempty"`       // mode serveur : adresse (http:// ou https://)
 	Pin     string `json:"empreinte,omitempty"` // mode serveur en HTTPS à certificat privé : empreinte validée
 	Proxmox string `json:"proxmox,omitempty"`   // adresse de VM Factory sur Proxmox (onglet « Proxmox »)
+	// ProxmoxPin : empreinte validée du certificat de cette page (certificat privé du conteneur) ; vide si le
+	// certificat est reconnu par le système (ex. adresse Tailscale ts.net).
+	ProxmoxPin string `json:"empreinte_proxmox,omitempty"`
 }
 
 // SettingsFile : chemin du fichier des réglages.

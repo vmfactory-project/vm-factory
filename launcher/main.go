@@ -258,6 +258,9 @@ func main() {
 		if err != nil {
 			die(err)
 		}
+		if err := srv.StartRelay(ln.Addr().String()); err != nil { // onglet « Proxmox »
+			fmt.Println("Onglet Proxmox indisponible :", err)
+		}
 		u := fmt.Sprintf("http://127.0.0.1:%d/#%s", ln.Addr().(*net.TCPAddr).Port, srv.Token)
 		fmt.Println("Interface :", u, "\n(Ctrl+C pour quitter)")
 		_ = os.WriteFile(instanceFile(), []byte(u), 0o600)

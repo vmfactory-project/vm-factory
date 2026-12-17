@@ -5,13 +5,15 @@ package ui
 //   GET  /api/source            réglages actuels, source en cours, dossier d'images proposé
 //   POST /api/source/tester     {mode, dossier, url} : vérifie sans rien enregistrer (catalogue, certificat)
 //   POST /api/source            {mode, dossier, url, empreinte} : enregistre et change de source sans redémarrer
-//   POST /api/source/proxmox    {url} : adresse de VM Factory sur Proxmox (onglet « Proxmox » ; vide = retirée)
+//   POST /api/source/proxmox/tester {url} : certificat et réponse de VM Factory sur Proxmox (rien n'est enregistré)
+//   POST /api/source/proxmox    {url, empreinte} : adresse de VM Factory sur Proxmox (onglet « Proxmox » ; vide = retirée)
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"vmfactory/launcher/internal/fetch"
 )
@@ -118,6 +120,7 @@ func (s *Server) sourceSet(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sourceProxmox(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		URL string `json:"url"`
+		Pin string `json:"empreinte"`
 	}
 	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&q) != nil {
 		fail(w, 400, errors.New("requête invalide"))
@@ -125,18 +128,52 @@ func (s *Server) sourceProxmox(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, _ := fetch.LoadSettings(s.Env.DataDir)
 	if q.URL == "" {
-		cur.Proxmox = ""
+		cur.Proxmox, cur.ProxmoxPin = "", ""
 	} else {
 		u, err := fetch.CheckURL(q.URL)
 		if err != nil {
 			fail(w, 400, err)
 			return
 		}
-		cur.Proxmox = u
+		if !strings.HasPrefix(u, "https://") {
+			fail(w, 400, errors.New("adresse invalide : elle doit commencer par https:// (ex. https://192.0.2.50)"))
+			return
+		}
+		// Vérification avant d'enregistrer : la page répond, avec le certificat validé par l'utilisateur
+		p := fetch.ProbeProxmox(u)
+		if p.Error != "" {
+			fail(w, 400, errors.New(p.Error))
+			return
+		}
+		pin := ""
+		if !p.Trusted {
+			if q.Pin == "" || !strings.EqualFold(strings.ReplaceAll(q.Pin, ":", ""), strings.ReplaceAll(p.Fingerprint, ":", "")) {
+				fail(w, 400, errors.New("l'empreinte du certificat a changé depuis le test : testez de nouveau et comparez-la"))
+				return
+			}
+			pin = p.Fingerprint
+		}
+		cur.Proxmox, cur.ProxmoxPin = u, pin
 	}
 	if err := fetch.SaveSettings(s.Env.DataDir, cur); err != nil {
 		fail(w, 500, err)
 		return
 	}
-	writeJSON(w, map[string]string{"proxmox": cur.Proxmox})
+	writeJSON(w, map[string]string{"proxmox": cur.Proxmox, "relais": s.relayURL()})
+}
+
+func (s *Server) sourceProxmoxTest(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		URL string `json:"url"`
+	}
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&q) != nil {
+		fail(w, 400, errors.New("requête invalide"))
+		return
+	}
+	p := fetch.ProbeProxmox(q.URL)
+	if p.Error != "" {
+		fail(w, 400, errors.New(p.Error))
+		return
+	}
+	writeJSON(w, p)
 }

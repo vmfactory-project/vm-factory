@@ -95,6 +95,11 @@
   .params { margin:4px 0 8px 26px; display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px; align-items:end; } /* champs alignés même si les libellés n'ont pas la même longueur */
   .feat.clash > input, .feat.clash > span { opacity:.5; } /* option incompatible avec une autre cochée : grisée */
   .warnbox { display:flex; gap:10px; padding:12px 14px; border:1px solid var(--warnline); background:var(--warnbg); color:var(--warnink); border-radius:8px; font-size:13px; }
+  .apptabs { align-self:flex-start; }
+  .apptabs button { min-width:120px; font-size:14px; }
+  #localview { display:flex; flex-direction:column; gap:20px; }
+  #pxview { display:flex; flex-direction:column; gap:12px; }
+  #pxframe { width:100%; height:calc(100vh - 210px); min-height:520px; border:1px solid var(--line); border-radius:10px; background:#16181c; }
   .tabs { display:flex; gap:4px; padding:4px; background:var(--soft); border:1px solid var(--line); border-radius:10px; }
   .tabs button { min-height:36px; border:1px solid transparent; background:transparent; color:var(--mute); font-size:13px; font-weight:500; }
   .tabs button[aria-selected=true] { border-color:var(--line); background:var(--card); color:var(--ink); font-weight:600; }
@@ -156,13 +161,17 @@
       <button class="themebtn langbtn notr" id="lang" type="button"></button>
       <button class="themebtn" id="theme" type="button"></button>
       <button class="srcbtn" id="srcbtn" type="button" title="Source des images : où le lanceur trouve les images des modèles"><span class="dot" id="srvdot" style="background:#4CC38A"></span><span id="srvtxt" class="notr">Source des images</span></button>
-      <button class="srcbtn" id="pxbtn" type="button" title="Ouvrir VM Factory sur Proxmox dans un nouvel onglet">Proxmox</button>
       <button class="themebtn" id="quit" type="button" title="Quitter VM Factory" aria-label="Quitter VM Factory"></button>
     </div>
   </div>
 </header>
 
 <main>
+  <div class="tabs apptabs" role="tablist" aria-label="VM Factory">
+    <button type="button" role="tab" id="app-local" aria-selected="true" aria-controls="localview">Local</button>
+    <button type="button" role="tab" id="app-px" aria-selected="false" aria-controls="pxview">Proxmox</button>
+  </div>
+  <div id="localview" role="tabpanel" aria-labelledby="app-local">
   <div id="fatal" class="badt"></div>
   <div id="updbar"></div>
   <div class="cols">
@@ -209,6 +218,9 @@
     <p class="small mute" style="margin:0">Créés avec l'ancien lanceur. Vous pouvez les supprimer ici ; les nouvelles VM se gèrent ci-dessus.</p>
     <div id="oldlist" class="stack"></div>
   </section>
+  </div>
+  <!-- Onglet « Proxmox » : la page VM Factory du conteneur, affichée DANS le lanceur par son relais local -->
+  <section id="pxview" role="tabpanel" aria-labelledby="app-px" hidden></section>
 </main>
 
 <dialog id="dlg"></dialog>
@@ -267,7 +279,11 @@ document.documentElement.lang = LANG;
 const DICT = {
   // 2g : source des images, VM Factory sur Proxmox
   "Source des images": "Image source", "Source des images : où le lanceur trouve les images des modèles": "Image source: where the launcher finds the template images",
-  "Ouvrir VM Factory sur Proxmox dans un nouvel onglet": "Open VM Factory on Proxmox in a new tab", "Indiquer l'adresse de VM Factory sur Proxmox": "Enter the address of VM Factory on Proxmox",
+  "Local": "Local", "Recharger": "Reload", "Modifier l'adresse": "Change the address", "Enregistrer": "Save", "Testez d'abord l'adresse": "Test the address first",
+  "VM Factory sur Proxmox répond à cette adresse.": "VM Factory on Proxmox answers at this address.", "VM Factory sur Proxmox · ": "VM Factory on Proxmox · ",
+  "Comparez-la avec celle affichée à la fin de l'installation du conteneur (« Empreinte du certificat »). Si elles diffèrent, n'enregistrez pas : un autre certificat sera ensuite refusé.": "Compare it with the one shown at the end of the container installation (“Certificate fingerprint”). If they differ, do not save: any other certificate will then be refused.",
+  "Indiquez l'adresse de la page VM Factory installée dans votre conteneur Proxmox (celle affichée à la fin de son installation). Elle s'affichera ici, dans le lanceur.": "Enter the address of the VM Factory page installed in your Proxmox container (the one shown at the end of its installation). It will be displayed here, in the launcher.",
+  "Retirer l'adresse": "Remove the address",
   "Aucune source d'images": "No image source", " · à choisir": " · to be chosen", "Source actuelle : ": "Current source: ",
   "Où le lanceur trouve le catalogue et les images des modèles (Debian, pfSense…).": "Where the launcher finds the catalogue and the template images (Debian, pfSense…).",
   "Pour cette exécution, la source est imposée par l'option -server. Enregistrer ici la remplace aussitôt, et ce choix servira aux prochains lancements.": "For this run, the source is set by the -server option. Saving here replaces it right away, and this choice will be used for the next launches.",
@@ -279,8 +295,6 @@ const DICT = {
   "Certificat reconnu par ce PC.": "Certificate trusted by this PC.", "Empreinte du certificat présentée par ce serveur": "Certificate fingerprint presented by this server",
   "Comparez-la avec celle du serveur (elle est affichée au démarrage du serveur d'images ou de VM Factory). Si elles diffèrent, n'enregistrez pas : un autre certificat sera ensuite refusé.": "Compare it with the server's (shown when the image server or VM Factory starts). If they differ, do not save: any other certificate will then be refused.",
   "J'ai comparé : l'empreinte est identique.": "I compared: the fingerprint is identical.", "VM Factory sur Proxmox": "VM Factory on Proxmox",
-  "Adresse de la page VM Factory installée dans un conteneur Proxmox. Le bouton « Proxmox » en haut de cette page l'ouvre dans un nouvel onglet.": "Address of the VM Factory page installed in a Proxmox container. The “Proxmox” button at the top of this page opens it in a new tab.",
-  "Enregistrer l'adresse": "Save the address", "Adresse enregistrée.": "Address saved.", "Adresse retirée.": "Address removed.",
   "Dossier des images": "Image folder", "Adresse du serveur d'images": "Image server address", "Adresse de VM Factory sur Proxmox": "Address of VM Factory on Proxmox",
   "4. Ajouter des logiciels": "4. Add software", "Les VM supprimées restent dans la liste de Workstation jusqu'à sa fermeture : elles en disparaîtront ensuite automatiquement.": "Deleted VMs stay in Workstation's list until it is closed: they will then disappear from it automatically.", "Aucun serveur DHCP sur ce réseau : la VM n'obtiendra pas d'adresse.": "No DHCP server on this network: the VM will not get an address.", "Installer": "Install", "non installé": "not installed",
   "Réseau de l'interface web de pfSense : toujours installé": "Network of the pfSense web interface: always installed",
@@ -509,7 +523,6 @@ const PATTERNS = [
   [/^(.+) installé dans (.+)\.$/, "$1 installed in $2."],
   [/^Catalogue trouvé : (\d+) modèle\(s\)\.$/, "Catalogue found: $1 template(s)."],
   [/^Serveur joint : (\d+) modèle\(s\)\.$/, "Server reached: $1 template(s)."],
-  [/^Ouvrir VM Factory sur Proxmox \((.+)\) dans un nouvel onglet$/, "Open VM Factory on Proxmox ($1) in a new tab"],
   [/^Une nouvelle version du lanceur est disponible \((.+) ; la vôtre : (.+)\)\. Quittez le lanceur, puis remplacez-le par la nouvelle version\.$/, "A new version of the launcher is available ($1; yours: $2). Quit the launcher, then replace it with the new version."],
   [/^Version du PC : (.+) · nouvelle : (.+) \((.+) à télécharger\)$/, "PC version: $1 · new: $2 ($3 to download)"],
   [/^Nouvelle version de (.+) : (.+) \(votre VM : (.+)\)\.$/, "New version of $1: $2 (your VM: $3)."],
@@ -1897,7 +1910,7 @@ function renderOld() {
 // son empreinte est comparée par l'utilisateur, puis retenue : un autre certificat sera refusé.
 // Nom de la source (« Dossier /… », « Serveur … ») : le chemin ou l'adresse ne se traduit pas, le mot devant oui.
 const srcName = (l) => !l || LANG !== "en" ? l || "" : l.replace(/^Dossier /, "Folder ").replace(/^Serveur /, "Server ");
-async function openSource(focusProxmox) {
+async function openSource() {
   let cur;
   try { cur = await api("/api/source"); } catch (e) { return alertDialog("Source des images", e.message); }
   const R = cur.reglages || {};
@@ -1955,28 +1968,84 @@ async function openSource(focusProxmox) {
     try { await api("/api/source", q); closeDialog(); await refresh(); renderAll(true); }
     catch (e) { err.textContent = e.message; upd(); }
   };
-  // VM Factory sur Proxmox : adresse de la page (bouton « Proxmox » de l'en-tête)
-  const px = el("input", { class: "mono", value: R.proxmox || "", placeholder: "https://192.0.2.50/", spellcheck: "false", "aria-label": "Adresse de VM Factory sur Proxmox" });
-  const pxMsg = el("span", { class: "xs", role: "status" });
-  const pxSave = async (v) => {
-    pxMsg.textContent = ""; pxMsg.className = "xs";
-    try { const r = await api("/api/source/proxmox", { url: v }); px.value = r.proxmox || ""; S.proxmox = r.proxmox || ""; pxMsg.className = "xs okt"; pxMsg.textContent = r.proxmox ? "Adresse enregistrée." : "Adresse retirée."; }
-    catch (e) { pxMsg.className = "xs badt"; pxMsg.textContent = e.message; }
-  };
-  const pxBox = el("div", { class: "db", style: "border-top:1px solid var(--rowline)" },
-    el("h3", { style: "margin:0;font-size:16px" }, "VM Factory sur Proxmox"),
-    el("span", { class: "xs mute" }, "Adresse de la page VM Factory installée dans un conteneur Proxmox. Le bouton « Proxmox » en haut de cette page l'ouvre dans un nouvel onglet."),
-    px, el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap" },
-      el("button", { type: "button", onclick: () => pxSave(px.value.trim()) }, "Enregistrer l'adresse"),
-      el("button", { type: "button", class: "sm", onclick: () => pxSave("") }, "Retirer"), pxMsg));
   paint();
   openDialog([el("div", { class: "dh" }, el("h2", {}, "Source des images"),
-      el("span", { class: "small subt" }, "Où le lanceur trouve le catalogue et les images des modèles (Debian, pfSense…).")), body, pxBox,
+      el("span", { class: "small subt" }, "Où le lanceur trouve le catalogue et les images des modèles (Debian, pfSense…).")), body,
     el("div", { class: "df", style: "justify-content:flex-end" }, el("button", { type: "button", onclick: closeDialog }, "Fermer"))]);
-  if (focusProxmox) px.focus();
 }
-$("srcbtn").onclick = () => openSource(false);
-$("pxbtn").onclick = () => { if (S && S.proxmox) window.open(S.proxmox, "_blank", "noopener"); else openSource(true); };
+$("srcbtn").onclick = () => openSource();
+
+// ---------- onglets « Local » et « Proxmox » (2g.2) ----------
+// « Proxmox » affiche la page VM Factory du conteneur dans le lanceur, par son relais local (127.0.0.1) : le relais
+// n'accepte que le certificat validé ici, et la page garde sa connexion (compte du conteneur).
+UI.app = store.get("vmf-app") === "proxmox" ? "proxmox" : "local";
+let pxShown = "", pxEdit = false;
+function showApp(name) {
+  UI.app = name; store.set("vmf-app", name);
+  $("app-local").setAttribute("aria-selected", String(name === "local")); $("app-px").setAttribute("aria-selected", String(name === "proxmox"));
+  $("localview").hidden = name !== "local"; $("pxview").hidden = name !== "proxmox";
+  if (name === "proxmox") renderPx(false);
+}
+$("app-local").onclick = () => showApp("local");
+$("app-px").onclick = () => showApp("proxmox");
+// force : redessiner même si l'adresse n'a pas changé. La page du conteneur (cadre) n'est rechargée que si l'adresse change.
+function renderPx(force) {
+  if (!S) return;
+  const want = S.relais && !pxEdit ? "page|" + S.relais + "|" + S.proxmox : "form";
+  if (!force && want === pxShown) return;
+  pxShown = want;
+  const v = $("pxview"); v.textContent = "";
+  if (want !== "form") {
+    const frame = el("iframe", { id: "pxframe", src: S.relais, title: "VM Factory sur Proxmox", allow: "clipboard-write" });
+    v.append(el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:10px" },
+      el("span", { class: "small subt" }, "VM Factory sur Proxmox · ", el("span", { class: "mono notr" }, S.proxmox)),
+      el("span", { style: "flex:1" }),
+      el("button", { type: "button", class: "sm", onclick: () => { frame.src = S.relais; } }, "Recharger"),
+      el("button", { type: "button", class: "sm", onclick: () => { pxEdit = true; renderPx(true); } }, "Modifier l'adresse")), frame);
+    return;
+  }
+  // Réglage : adresse, test (certificat), empreinte comparée, enregistrement
+  let tested = null;
+  const url = el("input", { class: "mono", value: S.proxmox || "", placeholder: "https://192.0.2.50", spellcheck: "false", "aria-label": "Adresse de VM Factory sur Proxmox",
+    oninput: () => { tested = null; out.textContent = ""; err.textContent = ""; upd(); } });
+  const out = el("div", { class: "stack", style: "gap:8px" });
+  const err = el("p", { class: "small badt", style: "margin:0", role: "alert" });
+  const ok = el("input", { type: "checkbox", onchange: () => upd() });
+  const save = el("button", { type: "button", class: "primary", disabled: true, title: "Testez d'abord l'adresse" }, "Enregistrer");
+  function upd() { save.disabled = !tested || (!tested.reconnu && !ok.checked); }
+  async function test() {
+    tested = null; out.textContent = ""; err.textContent = ""; upd();
+    try {
+      const r = await api("/api/source/proxmox/tester", { url: url.value.trim() });
+      tested = r;
+      out.append(el("p", { class: "small okt", style: "margin:0" }, "VM Factory sur Proxmox répond à cette adresse."));
+      if (r.reconnu) out.append(el("p", { class: "small subt", style: "margin:0" }, "Certificat reconnu par ce PC."));
+      else {
+        ok.checked = false;
+        out.append(el("b", { class: "small" }, "Empreinte du certificat présentée par ce serveur"),
+          el("div", { class: "mono small notr", style: "word-break:break-all;padding:8px 10px;border:1px solid var(--field);border-radius:8px" }, r.empreinte),
+          el("span", { class: "xs mute" }, "Comparez-la avec celle affichée à la fin de l'installation du conteneur (« Empreinte du certificat »). Si elles diffèrent, n'enregistrez pas : un autre certificat sera ensuite refusé."),
+          el("label", { class: "small", style: "display:flex;gap:8px;align-items:center" }, ok, "J'ai comparé : l'empreinte est identique."));
+      }
+    } catch (e) { err.textContent = e.message; }
+    upd();
+  }
+  save.onclick = async () => {
+    err.textContent = ""; save.disabled = true;
+    try {
+      const r = await api("/api/source/proxmox", { url: tested.url, empreinte: tested.reconnu ? "" : tested.empreinte });
+      S.proxmox = r.proxmox; S.relais = r.relais; pxEdit = false; renderPx(true);
+    } catch (e) { err.textContent = e.message; upd(); }
+  };
+  v.append(el("section", { class: "card stack", style: "max-width:860px" },
+    el("h2", { style: "margin:0" }, "VM Factory sur Proxmox"),
+    el("p", { class: "small subt", style: "margin:0" }, "Indiquez l'adresse de la page VM Factory installée dans votre conteneur Proxmox (celle affichée à la fin de son installation). Elle s'affichera ici, dans le lanceur."),
+    url,
+    el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, el("button", { type: "button", onclick: test }, "Tester"), save,
+      S.proxmox ? el("button", { type: "button", class: "sm", onclick: async () => { try { await api("/api/source/proxmox", { url: "" }); S.proxmox = ""; S.relais = ""; pxEdit = false; renderPx(true); } catch (e) { err.textContent = e.message; } } }, "Retirer l'adresse") : null,
+      pxEdit && S.relais ? el("button", { type: "button", class: "sm", onclick: () => { pxEdit = false; renderPx(true); } }, "Annuler") : null),
+    out, err));
+}
 
 // ---------- rafraîchissement ----------
 function renderAll(forceForm) { renderEnv(); renderForm(forceForm); renderVMs(); renderOld(); renderCache(); renderScripts(true); }
@@ -2005,7 +2074,7 @@ async function refresh() {
   const noCat = !(S.catalog.templates || []).length;
   $("srvtxt").textContent = (srcName(S.server) || tr("Aucune source d'images")) + tr(noCat ? " · à choisir" : S.offline ? " · hors ligne (images du PC seulement)" : "");
   $("srvdot").style.background = S.offline || noCat ? "#E5A50A" : "#4CC38A";
-  $("pxbtn").title = S.proxmox ? "Ouvrir VM Factory sur Proxmox (" + S.proxmox + ") dans un nouvel onglet" : "Indiquer l'adresse de VM Factory sur Proxmox";
+  renderPx(false);
   renderUpdateBar();
   { const v = (S.launcher || {}).version || "", m = /^(\d{4})(\d{2})(\d{2})\.(\d{2})(\d{2})$/.exec(v);
     $("vertxt").textContent = m ? (LANG === "en" ? `Launcher version ${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : `Version du lanceur : ${m[3]}/${m[2]}/${m[1]} ${m[4]}h${m[5]}`) : v ? (LANG === "en" ? "Launcher version " : "Version du lanceur : ") + v : ""; }
@@ -2017,7 +2086,7 @@ $("tab-one").onclick = () => { UI.addTab = "one"; store.set("vmf-addtab", "one")
 $("tab-many").onclick = () => { UI.addTab = "many"; store.set("vmf-addtab", "many"); renderForm(true); };
 $("tab-vms").onclick = () => { UI.tab = "vms"; store.set("vmf-tab", "vms"); renderVMs(); };
 $("tab-grp").onclick = () => { UI.tab = "groups"; store.set("vmf-tab", "groups"); renderVMs(); };
-refresh().then(() => renderAll(true));
+refresh().then(() => { renderAll(true); showApp(UI.app); });
 setInterval(() => { if (!UI.quit && !$("dlg").open && !document.hidden) refresh(); }, 5000);
 // Présence de la page : le lanceur s'arrête seul quand plus aucune page n'est ouverte (onglet ou navigateur fermé).
 // Un signal aussi quand l'onglet est en arrière-plan (les navigateurs y espacent les minuteries jusqu'à une minute).

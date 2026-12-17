@@ -53,18 +53,9 @@ func TestSourceSettings(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"debian-cli"`) || !strings.Contains(w.Body.String(), `"server":"Dossier `) {
 		t.Fatalf("état après changement de source : %s", w.Body.String())
 	}
-	// adresse de VM Factory sur Proxmox : enregistrée, sans toucher à la source ; refusée si invalide
-	if w := call("POST", "/api/source/proxmox", `{"url":"https://192.0.2.50/"}`); w.Code != 200 {
-		t.Fatalf("proxmox : %d %s", w.Code, w.Body.String())
-	}
-	if st, _ := fetch.LoadSettings(data); st.Proxmox != "https://192.0.2.50" || st.Mode != "dossier" {
-		t.Fatalf("réglages après proxmox : %+v", st)
-	}
+	// adresse de VM Factory sur Proxmox : voir TestProxmoxRelay (vérifiée avant d'être enregistrée) ; refusée si invalide
 	if w := call("POST", "/api/source/proxmox", `{"url":"javascript:alert(1)"}`); w.Code != 400 {
 		t.Fatalf("adresse dangereuse acceptée : %d", w.Code)
-	}
-	if w := call("GET", "/api/state", ""); !strings.Contains(w.Body.String(), `"proxmox":"https://192.0.2.50"`) {
-		t.Fatalf("proxmox absent de l'état : %s", w.Body.String())
 	}
 	// une source d'images ne change pas pendant une opération
 	s.mu.Lock()
