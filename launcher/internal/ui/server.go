@@ -54,7 +54,7 @@ type Server struct {
 	Source *fetch.Switch
 	// SourceForced : source imposée par l'option -server au lancement (pour cette exécution).
 	SourceForced bool
-	relay        *relay // relais de l'onglet « Proxmox » (relais.go), protégé par mu
+	relay        *relay // relais de l'onglet « Proxmox » vers le conteneur (relais.go), protégé par mu
 	Version      string // version de ce lanceur (AAAAMMJJ.HHMM, « dev » si compilé à la main)
 	// OpenFolder ouvre un dossier dans l'explorateur de fichiers (fourni par main ; nil = indisponible).
 	OpenFolder func(dir string) error
@@ -102,6 +102,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/source/tester", s.api(s.sourceTest))
 	mux.HandleFunc("/api/source/proxmox", s.api(s.sourceProxmox))
 	mux.HandleFunc("/api/source/proxmox/tester", s.api(s.sourceProxmoxTest))
+	// Onglet « Proxmox » : la page du conteneur dessinée dans le lanceur, et ses données relayées (relais.go)
+	mux.HandleFunc("/px/page.css", s.pxPage)
+	mux.HandleFunc("/px/page.html", s.pxPage)
+	mux.HandleFunc("/px/page.js", s.pxPage)
+	mux.HandleFunc("/px/en.json", s.pxPage)
+	mux.HandleFunc("/px/api/", s.pxAPI)
 	mux.HandleFunc("/api/router/relay", s.api(s.routerRelay))
 	mux.HandleFunc("/api/router/dhcp", s.api(s.routerDHCP))
 	mux.HandleFunc("/api/quit", s.api(s.quit))
@@ -209,7 +215,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"catalog": s.Env.CurrentCatalog(), "hypervisors": hyps, "labs": labs,
-		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "relais": s.relayURL(), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
+		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "relais": s.relayConfigured(), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
 		"cache": s.Env.Cache(), "offline": s.Env.Offline(), "vmware": vmwStatus,
 		// bandeau « nouvelle version du lanceur » quand le serveur en publie une plus récente
 		"launcher": map[string]string{"version": s.Version, "latest": s.Env.CurrentCatalog().Launcher.Version}})

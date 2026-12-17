@@ -1,21 +1,20 @@
 package ui
 
-// Relais de l'onglet « Proxmox » (étape 2g.2).
+// Onglet « Proxmox » du lanceur (étape 2g.3) : la page VM Factory du conteneur, dessinée DANS le lanceur.
 //
-// L'onglet affiche la page VM Factory du conteneur Proxmox DANS le lanceur. Le navigateur ne peut pas l'afficher
-// directement : certificat privé du conteneur, page interdite dans un cadre (frame-ancestors), cookie de session
-// d'un autre site. Le lanceur ouvre donc un second port local (127.0.0.1 seulement) qui relaie la page :
-//   - vers le conteneur, en HTTPS, en n'acceptant QUE le certificat dont l'empreinte a été validée ;
-//   - vers le navigateur : la page peut s'afficher dans le cadre du lanceur (et de lui seul), le cookie de session
-//     est renommé (vmf_px_session) et seul lui est transmis au conteneur : aucun autre cookie de ce PC ne part.
-// La page du conteneur garde toutes ses protections : connexion obligatoire, en-tête X-VMF sur l'API (une autre
-// page web ouverte sur ce PC ne peut pas l'ajouter sans l'accord du conteneur, qui ne le donne pas).
+// Pas de cadre ni de seconde page : le lanceur reprend le contenu de la page du conteneur (serveur.PageParts :
+// styles, contenu, script) et l'affiche dans son propre document, isolé (shadow DOM), sous son propre en-tête.
+// Le conteneur ne fournit plus que les DONNÉES, par un relais sur l'adresse même du lanceur :
+//
+//   GET  /px/page.css, /px/page.html, /px/page.js   les trois parties de la page (embarquées dans le lanceur)
+//   *    /px/api/...                               relayé vers <conteneur>/api/... (jeton du lanceur obligatoire)
+//
+// Le relais n'accepte QUE le certificat dont l'empreinte a été validée (onglet « Proxmox », premier réglage).
+// Le cookie de session du conteneur est renommé (vmf_px_session) et limité aux chemins /px/ ; seul lui part vers
+// le conteneur : aucun autre cookie de ce PC. La page garde toutes ses protections (connexion, en-tête X-VMF).
 
 import (
 	"errors"
-	"fmt"
-	"html"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -24,65 +23,75 @@ import (
 	"time"
 
 	"vmfactory/launcher/internal/fetch"
+	"vmfactory/launcher/internal/serveur"
 )
 
 const relayCookie = "vmf_px_session" // nom du cookie de session côté navigateur (vmf_session côté conteneur)
 
 type relay struct {
-	mu        sync.Mutex
-	addr      string // 127.0.0.1:port du relais
-	key       string // adresse|empreinte du proxy en cache
-	proxy     *httputil.ReverseProxy
-	launchers []string // origines du lanceur autorisées à afficher la page dans un cadre
+	mu    sync.Mutex
+	key   string // adresse|empreinte du proxy en cache
+	proxy *httputil.ReverseProxy
 }
 
-// StartRelay ouvre le port local du relais. launcherAddr : adresse de l'interface du lanceur (127.0.0.1:port).
-func (s *Server) StartRelay(launcherAddr string) error {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+// pxPage sert les trois parties de la page du conteneur (sans jeton : rien de personnel, rien d'actif sans l'API).
+func (s *Server) pxPage(w http.ResponseWriter, r *http.Request) {
+	css, body, js, err := serveur.PageParts()
 	if err != nil {
-		return err
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
-	_, port, _ := net.SplitHostPort(launcherAddr)
-	rl := &relay{addr: ln.Addr().String(), launchers: []string{"http://127.0.0.1:" + port, "http://localhost:" + port}}
-	s.mu.Lock()
-	s.relay = rl
-	s.mu.Unlock()
-	srv := &http.Server{Handler: s.relayHandler(rl), ReadHeaderTimeout: 30 * time.Second}
-	go func() { _ = srv.Serve(ln) }()
-	return nil
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.URL.Path {
+	case "/px/page.css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		_, _ = w.Write([]byte(css))
+	case "/px/page.html":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(body))
+	case "/px/en.json":
+		b, err := serveur.PageEnglish()
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
+	case "/px/page.js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write([]byte(js))
+	default:
+		http.NotFound(w, r)
+	}
 }
 
-// relayURL : adresse du relais à afficher dans l'onglet, vide si l'onglet n'est pas réglé.
-func (s *Server) relayURL() string {
+// pxAPI relaie /px/api/... vers le conteneur réglé dans l'onglet « Proxmox ».
+func (s *Server) pxAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-Token") != s.Token { // une autre page web ouverte sur ce PC n'a pas ce jeton
+		http.Error(w, `{"erreur":"jeton invalide"}`, http.StatusUnauthorized)
+		return
+	}
+	st, _ := fetch.LoadSettings(s.Env.DataDir)
+	if st.Proxmox == "" {
+		relayError(w, http.StatusNotFound, "aucune adresse de VM Factory sur Proxmox n'est réglée")
+		return
+	}
 	s.mu.Lock()
+	if s.relay == nil {
+		s.relay = &relay{}
+	}
 	rl := s.relay
 	s.mu.Unlock()
-	if rl == nil || proxmoxURL(s.Env.DataDir) == "" {
-		return ""
+	p, err := rl.get(st.Proxmox, st.ProxmoxPin)
+	if err != nil {
+		relayError(w, http.StatusBadGateway, err.Error())
+		return
 	}
-	return "http://" + rl.addr + "/"
+	p.ServeHTTP(w, r)
 }
 
-func (s *Server) relayHandler(rl *relay) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Contre le « DNS rebinding » : seulement l'adresse exacte du relais
-		if r.Host != rl.addr && r.Host != strings.Replace(rl.addr, "127.0.0.1", "localhost", 1) {
-			http.Error(w, "hôte refusé", http.StatusForbidden)
-			return
-		}
-		st, _ := fetch.LoadSettings(s.Env.DataDir)
-		if st.Proxmox == "" {
-			relayError(w, http.StatusNotFound, "Aucune adresse de VM Factory sur Proxmox n'est réglée : indiquez-la dans l'onglet « Proxmox ».")
-			return
-		}
-		p, err := rl.get(st.Proxmox, st.ProxmoxPin)
-		if err != nil {
-			relayError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		p.ServeHTTP(w, r)
-	})
-}
+// relayConfigured : l'onglet « Proxmox » a-t-il une adresse ?
+func (s *Server) relayConfigured() bool { return proxmoxURL(s.Env.DataDir) != "" }
 
 // get : proxy vers cette adresse, avec ce certificat (recréé si le réglage a changé).
 func (rl *relay) get(target, pin string) (*httputil.ReverseProxy, error) {
@@ -95,17 +104,18 @@ func (rl *relay) get(target, pin string) (*httputil.ReverseProxy, error) {
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return nil, errors.New("adresse de VM Factory sur Proxmox invalide : réglez-la de nouveau dans l'onglet « Proxmox »")
 	}
-	tr := &http.Transport{Proxy: nil, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 10 * time.Second,
-		ResponseHeaderTimeout: 60 * time.Second, IdleConnTimeout: 90 * time.Second}
+	tr := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 60 * time.Second, IdleConnTimeout: 90 * time.Second}
 	if pin != "" {
-		tr.TLSClientConfig = fetch.PinnedTLS(pin, "l'onglet « Proxmox » (« Modifier l'adresse »)")
+		tr.TLSClientConfig = fetch.PinnedTLS(pin, "l'onglet « Proxmox » (« Changer l'adresse »)")
 	}
-	frame := strings.Join(rl.launchers, " ")
 	rl.proxy = &httputil.ReverseProxy{
 		Transport: tr,
 		Director: func(out *http.Request) {
 			out.URL.Scheme, out.URL.Host = u.Scheme, u.Host
+			out.URL.Path = strings.TrimPrefix(out.URL.Path, "/px") // /px/api/... -> /api/...
+			out.URL.RawPath = ""
 			out.Host = u.Host
+			out.Header.Del("X-Token") // le jeton du lanceur reste dans le lanceur
 			// Seul le cookie de session du relais part vers le conteneur, sous son vrai nom
 			c, err := out.Cookie(relayCookie)
 			out.Header.Del("Cookie")
@@ -117,20 +127,15 @@ func (rl *relay) get(target, pin string) (*httputil.ReverseProxy, error) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			h := resp.Header
-			// La page peut s'afficher dans le cadre du lanceur, et seulement là
-			if csp := h.Get("Content-Security-Policy"); csp != "" {
-				h.Set("Content-Security-Policy", strings.Replace(csp, "frame-ancestors 'none'", "frame-ancestors "+frame, 1))
-			}
-			h.Del("X-Frame-Options")
-			h.Del("Strict-Transport-Security") // le relais parle en http au navigateur (127.0.0.1 seulement)
-			// Cookie de session : renommé, et sans « Secure » (entre le navigateur et le relais, rien ne sort du PC)
+			h.Del("Strict-Transport-Security") // le lanceur parle en http au navigateur (127.0.0.1 seulement)
+			// Cookie de session : renommé, limité à /px/, sans « Secure » (entre le navigateur et le lanceur, rien ne sort du PC)
 			cookies := resp.Cookies()
 			h.Del("Set-Cookie")
 			for _, c := range cookies {
 				if c.Name != "vmf_session" {
 					continue
 				}
-				c.Name, c.Secure, c.Domain = relayCookie, false, ""
+				c.Name, c.Secure, c.Domain, c.Path = relayCookie, false, "", "/px/"
 				h.Add("Set-Cookie", c.String())
 			}
 			return nil
@@ -148,13 +153,9 @@ func (rl *relay) get(target, pin string) (*httputil.ReverseProxy, error) {
 	return rl.proxy, nil
 }
 
-// relayError : page d'erreur affichée dans l'onglet (texte échappé, sans script).
+// relayError : erreur au format de l'API du conteneur ({"erreur": …}), affichée par la page.
 func relayError(w http.ResponseWriter, code int, msg string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	fmt.Fprintf(w, `<!DOCTYPE html><html lang="fr"><meta charset="utf-8"><title>VM Factory sur Proxmox</title>`+
-		`<body style="font-family:system-ui,sans-serif;background:#16181c;color:#e3e8ef;margin:0;padding:40px">`+
-		`<h2 style="margin:0 0 12px;font-size:18px">VM Factory sur Proxmox</h2><p style="max-width:760px;line-height:1.5">%s</p></body></html>`,
-		html.EscapeString(msg))
+	writeJSON(w, map[string]string{"erreur": msg})
 }

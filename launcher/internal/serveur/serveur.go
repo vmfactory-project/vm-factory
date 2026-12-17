@@ -20,7 +20,7 @@ import (
 	"vmfactory/launcher/internal/pve"
 )
 
-//go:embed web/index.html
+//go:embed web/index.html web/en.json
 var webFS embed.FS
 
 const cookieName = "vmf_session"

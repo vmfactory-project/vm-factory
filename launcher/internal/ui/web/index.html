@@ -95,11 +95,53 @@
   .params { margin:4px 0 8px 26px; display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px; align-items:end; } /* champs alignés même si les libellés n'ont pas la même longueur */
   .feat.clash > input, .feat.clash > span { opacity:.5; } /* option incompatible avec une autre cochée : grisée */
   .warnbox { display:flex; gap:10px; padding:12px 14px; border:1px solid var(--warnline); background:var(--warnbg); color:var(--warnink); border-radius:8px; font-size:13px; }
-  .apptabs { align-self:flex-start; }
-  .apptabs button { min-width:120px; font-size:14px; }
+  /* Onglets « Local » / « Proxmox » sous le titre ; en mode Proxmox, tout prend l'apparence de VM Factory pour Proxmox */
+  .brandcol { display:flex; flex-direction:column; gap:8px; }
+  .modebar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .modetabs { display:flex; gap:2px; padding:3px; border:1px solid #3A4656; border-radius:10px; }
+  .modetabs button { height:34px; padding:0 14px; display:inline-flex; align-items:center; gap:8px; border:0; border-radius:7px; background:transparent; color:#C9D2DE; font:500 13.5px Inter, system-ui, sans-serif; cursor:pointer; }
+  .modetabs button[aria-selected=true] { background:#5B9BFF; color:#0B0F15; font-weight:600; }
+  .modetabs .bang { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; background:#E0533D; color:#fff; font-weight:700; font-size:12px; }
   #localview { display:flex; flex-direction:column; gap:20px; }
-  #pxview { display:flex; flex-direction:column; gap:12px; }
-  #pxframe { width:100%; height:calc(100vh - 210px); min-height:520px; border:1px solid var(--line); border-radius:10px; background:#16181c; }
+  #fatal:empty, #updbar:empty { display:none; }
+  .pxonly { display:none !important; }
+  :root[data-mode=proxmox] .pxonly { display:flex !important; }
+  :root[data-mode=proxmox] .localonly, :root[data-mode=proxmox] main { display:none !important; }
+  :root[data-mode=proxmox], :root[data-mode=proxmox] body { background:#1B1C1E; color:#ECEDEF; }
+  :root[data-mode=proxmox] header.top { background:#141516; border-bottom:3px solid #E57000; }
+  :root[data-mode=proxmox] .brandname .vm { color:#E57000; }
+  :root[data-mode=proxmox] .modetabs { border-color:#3A3D42; }
+  :root[data-mode=proxmox] .modetabs button[aria-selected=true] { background:#E57000; color:#141516; }
+  :root[data-mode=proxmox] .themebtn { border-color:#3A3D42; }
+  #pxview { min-height:calc(100vh - 120px); }
+  :root[data-mode=proxmox] header.top .in { max-width:none; padding:12px clamp(12px, 3.4vw, 64px); }
+  /* Éléments d'en-tête de la page Proxmox, déplacés dans l'en-tête du lanceur (mêmes règles que sa page) */
+  .pxhead { --bg:#1B1C1E; --card:#232528; --line:#2F3236; --line2:#3A3D42; --ink:#ECEDEF; --mute:#A9ADB3; --acc:#E57000; --ok:#5CC87A; --off:#8A8F96; --warn:#F4D06B;
+            align-items:center; gap:8px; color:var(--ink); font-size:14px; }
+  .pxhead button { font:inherit; cursor:pointer; }
+  .pxhead .mute { color:var(--mute); } .pxhead .small { font-size:12.5px; }
+  .pxhead .srvsel { position:relative; }
+  .pxhead .srvbtn { height:40px; display:flex; align-items:center; gap:10px; padding:0 14px; border-radius:8px; border:1px solid var(--line2); background:#222427; color:var(--ink); }
+  .pxhead .srvlist { position:absolute; top:46px; left:0; z-index:20; width:320px; background:var(--card); border:1px solid var(--line2); border-radius:10px; padding:6px; box-shadow:0 12px 32px rgba(0,0,0,.45); }
+  .pxhead .srvlist button { width:100%; display:flex; align-items:center; gap:10px; padding:10px; border-radius:8px; border:0; background:transparent; color:var(--ink); text-align:left; }
+  .pxhead .srvlist button.sel, .pxhead .srvlist button:hover { background:#2E3034; }
+  .pxhead .srvlist .foot { border-top:1px solid var(--line2); margin-top:6px; padding-top:6px; display:flex; flex-direction:column; gap:2px; }
+  .pxhead .user { display:flex; align-items:center; gap:8px; padding:4px 4px 4px 12px; border:1px solid #34373B; border-radius:999px; font-size:13px; }
+  .pxhead .user button { background:transparent; border:0; color:#F2A65A; padding:6px 8px; }
+  .pxhead .rightsbtn { border:1px solid #34373B !important; border-radius:999px; color:var(--ink) !important; }
+  .pxhead .dot { display:inline-block; flex:none; width:8px; height:8px; border-radius:50%; background:var(--off); } .pxhead .dot.on { background:var(--ok); } .pxhead .dot.busy { background:var(--warn); }
+  .pxhead .ro { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; border:1px solid #F2A65A; color:#F2A65A; font-size:12px; font-weight:500; white-space:nowrap; }
+  .pxhead [hidden] { display:none !important; }
+  /* Premier réglage de l'onglet Proxmox, dans l'apparence Proxmox */
+  .pxset { max-width:620px; margin:48px auto; padding:28px; background:#232528; border:1px solid #2F3236; border-radius:12px; display:flex; flex-direction:column; gap:14px; color:#ECEDEF; }
+  .pxset h2 { margin:0; font-size:20px; } .pxset p { margin:0; }
+  .pxset .sub { color:#A9ADB3; font-size:13px; }
+  .pxset input:not([type=checkbox]) { height:44px; border:1px solid #3A3D42; border-radius:8px; padding:0 12px; background:#1B1C1E; color:#ECEDEF; font:14px "JetBrains Mono", ui-monospace, monospace; }
+  .pxset button { height:44px; padding:0 18px; border:1px solid #3A3D42; border-radius:8px; background:transparent; color:#ECEDEF; font:14px Inter, system-ui, sans-serif; cursor:pointer; }
+  .pxset button.go { background:#E57000; border-color:#E57000; color:#141516; font-weight:600; }
+  .pxset button:disabled { opacity:.5; cursor:not-allowed; }
+  .pxset .fp { font:12.5px/1.6 "JetBrains Mono", ui-monospace, monospace; color:#C4C8CE; word-break:break-all; padding:10px 12px; border:1px solid #3A3D42; border-radius:8px; background:#1F2023; }
+  .pxset .okp { color:#7FDB97; } .pxset .badp { color:#F7A08B; }
   .tabs { display:flex; gap:4px; padding:4px; background:var(--soft); border:1px solid var(--line); border-radius:10px; }
   .tabs button { min-height:36px; border:1px solid transparent; background:transparent; color:var(--mute); font-size:13px; font-weight:500; }
   .tabs button[aria-selected=true] { border-color:var(--line); background:var(--card); color:var(--ink); font-weight:600; }
@@ -151,26 +193,33 @@
 <body>
 <header class="top">
   <div class="in">
-    <div class="brand">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-      <div><b class="brandname"><span class="vm">VM</span> Factory</b><small>Création de machines virtuelles</small><small id="vertxt" class="notr" style="opacity:.75"></small></div>
+    <div class="brandcol">
+      <div class="brand">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+        <div><b class="brandname"><span class="vm">VM</span> Factory</b><small class="localonly" style="display:block">Création de machines virtuelles</small><small class="pxonly">Édition perso · pour Proxmox VE</small><small id="vertxt" class="notr" style="opacity:.75"></small></div>
+      </div>
+      <!-- Onglets sous le titre ; en mode Proxmox, le choix du serveur se place à côté -->
+      <div class="modebar">
+        <div class="modetabs" role="tablist" aria-label="Mode">
+          <button type="button" role="tab" id="app-local" aria-selected="true">Local</button>
+          <button type="button" role="tab" id="app-px" aria-selected="false">Proxmox<span class="bang" id="pxBang" hidden title="Problème critique sur un serveur">!</span></button>
+        </div>
+        <div id="pxSrvSlot" class="pxonly pxhead"></div>
+      </div>
     </div>
     <!-- Auteurs du projet -->
     <div class="credit notr"><span id="creditby">Réalisé par</span> <a href="https://julien-chatillon.com" target="_blank" rel="noopener">Julien CHATILLON</a> <span id="creditand">et</span> <a href="https://francois-ferment.fr" target="_blank" rel="noopener">François FERMENT</a></div>
     <div class="srv">
       <button class="themebtn langbtn notr" id="lang" type="button"></button>
-      <button class="themebtn" id="theme" type="button"></button>
-      <button class="srcbtn" id="srcbtn" type="button" title="Source des images : où le lanceur trouve les images des modèles"><span class="dot" id="srvdot" style="background:#4CC38A"></span><span id="srvtxt" class="notr">Source des images</span></button>
+      <button class="themebtn localonly" id="theme" type="button"></button>
+      <div id="pxUserSlot" class="pxonly pxhead"></div>
+      <button class="srcbtn localonly" id="srcbtn" type="button" title="Source des images : où le lanceur trouve les images des modèles"><span class="dot" id="srvdot" style="background:#4CC38A"></span><span id="srvtxt" class="notr">Source des images</span></button>
       <button class="themebtn" id="quit" type="button" title="Quitter VM Factory" aria-label="Quitter VM Factory"></button>
     </div>
   </div>
 </header>
 
 <main>
-  <div class="tabs apptabs" role="tablist" aria-label="VM Factory">
-    <button type="button" role="tab" id="app-local" aria-selected="true" aria-controls="localview">Local</button>
-    <button type="button" role="tab" id="app-px" aria-selected="false" aria-controls="pxview">Proxmox</button>
-  </div>
   <div id="localview" role="tabpanel" aria-labelledby="app-local">
   <div id="fatal" class="badt"></div>
   <div id="updbar"></div>
@@ -219,9 +268,12 @@
     <div id="oldlist" class="stack"></div>
   </section>
   </div>
-  <!-- Onglet « Proxmox » : la page VM Factory du conteneur, affichée DANS le lanceur par son relais local -->
-  <section id="pxview" role="tabpanel" aria-labelledby="app-px" hidden></section>
 </main>
+<!-- Onglet « Proxmox » : la page VM Factory du conteneur, dessinée DANS le lanceur (relais.go), en pleine largeur -->
+<section id="pxview" class="pxonly" role="tabpanel" aria-labelledby="app-px" style="flex-direction:column">
+  <div id="pxset"></div>
+  <div id="pxhost"></div>
+</section>
 
 <dialog id="dlg"></dialog>
 
@@ -277,6 +329,13 @@ const store = {
 const LANG = store.get("vmf-lang") === "en" ? "en" : "fr";
 document.documentElement.lang = LANG;
 const DICT = {
+  // 2g.3 : onglet Proxmox dans le lanceur
+  "Édition perso · pour Proxmox VE": "Personal edition · for Proxmox VE", "Conteneur": "Container", "Changer l'adresse du conteneur VM Factory": "Change the address of the VM Factory container",
+  "Relier ce lanceur à VM Factory sur Proxmox": "Connect this launcher to VM Factory on Proxmox",
+  "Indiquez l'adresse affichée à la fin de l'installation du conteneur. À faire une seule fois.": "Enter the address shown at the end of the container installation. To do only once.",
+  "Adresse du conteneur": "Container address", "Enregistrer et se connecter": "Save and sign in", "Empreinte du certificat présentée par le conteneur": "Certificate fingerprint presented by the container",
+  "Comparez-la avec la ligne « Empreinte du certificat » de la fin de l'installation du conteneur. Si elles diffèrent, n'enregistrez pas : un autre certificat sera ensuite refusé.": "Compare it with the “Certificate fingerprint” line at the end of the container installation. If they differ, do not save: any other certificate will then be refused.",
+  "Problème critique sur un serveur": "Critical problem on a server", "Mode": "Mode",
   // 2g : source des images, VM Factory sur Proxmox
   "Source des images": "Image source", "Source des images : où le lanceur trouve les images des modèles": "Image source: where the launcher finds the template images",
   "Local": "Local", "Recharger": "Reload", "Modifier l'adresse": "Change the address", "Enregistrer": "Save", "Testez d'abord l'adresse": "Test the address first",
@@ -550,30 +609,49 @@ const PATTERNS = [
   [/^(.+) : version (.+) déjà sur ce PC utilisée \(nouvelle version (.+) non téléchargée\)$/, "$1: version $2 already on this PC used (new version $3 not downloaded)"],
 ];
 for (const [k, v] of [["Go", "GB"], ["Mo", "MB"]]) PATTERNS.push([new RegExp("(\\d|,)\\s" + k + "\\b", "g"), "$1 " + v]);
-const FRAGS = Object.keys(DICT).filter((k) => k.length >= 6).sort((a, b) => b.length - a.length);
-function tr(s) {
+let FRAGS = Object.keys(DICT).filter((k) => k.length >= 6).sort((a, b) => b.length - a.length);
+// Dictionnaire de la partie Proxmox (page du conteneur), chargé à l'ouverture de l'onglet en anglais
+function addDict(d, patterns) {
+  for (const [k, v] of Object.entries(d || {})) if (!(k.length >= 6 && v !== k && v.includes(k))) DICT[k] = v; // pas de traduction qui contient sa clé
+  for (const [src, rep, fl] of patterns || []) { try { PATTERNS.push([new RegExp(src, fl || ""), rep]); } catch (e) { /* motif invalide : ignoré */ } }
+  FRAGS = Object.keys(DICT).filter((k) => k.length >= 6).sort((a, b) => b.length - a.length);
+}
+// whole : traductions complètes seulement (partie Proxmox) — un texte non traduit reste en français, pas à moitié.
+function tr(s, whole) {
   if (LANG !== "en" || !s || !/[A-Za-zÀ-ÿ]/.test(s)) return s;
-  if (s.includes("\n")) return s.split("\n").map(tr).join("\n"); // journal : ligne par ligne
+  if (s.includes("\n")) { // texte réparti sur plusieurs lignes (page Proxmox), sinon journal : ligne par ligne
+    const fl = s.trim().replace(/\s+/g, " ");
+    if (DICT[fl] !== undefined) return s.match(/^\s*/)[0] + DICT[fl] + s.match(/\s*$/)[0];
+    return s.split("\n").map((x) => tr(x, whole)).join("\n");
+  }
   for (const p of ["Échec : ", "Erreur : ", "À corriger avant de créer : "]) if (s.startsWith(p) && s.length > p.length) return DICT[p] + tr(s.slice(p.length));
   const lead = s.match(/^\s*/)[0], trail = s.match(/\s*$/)[0], core = s.trim();
   if (DICT[s] !== undefined) return DICT[s];
   if (DICT[core] !== undefined) return lead + DICT[core] + trail;
+  const flat = core.replace(/\s+/g, " "); // texte réparti sur plusieurs lignes dans la page
+  if (flat !== core && DICT[flat] !== undefined) return lead + DICT[flat] + trail;
   let out = s, hit = false;
   for (const [re, rep] of PATTERNS) { if (re.global) continue; if (re.test(out)) { out = out.replace(re, rep); hit = true; break; } }
-  if (!hit) for (const f of FRAGS) if (out.includes(f)) out = out.split(f).join(DICT[f]);
+  if (!hit && !whole) for (const f of FRAGS) if (out.includes(f)) out = out.split(f).join(DICT[f]);
   for (const [re, rep] of PATTERNS) if (re.global) out = out.replace(re, rep);
   return out;
 }
-function translateNode(n) {
+let TRDONE = new WeakMap();
+// Partie Proxmox : dans sa racine isolée, ou déplacée dans l'en-tête (choix du serveur, compte)
+const isPx = (n) => { const r = n.getRootNode && n.getRootNode(); if (r && r.host) return true; const e = n.nodeType === 1 ? n : n.parentElement; return !!(e && e.closest && e.closest(".pxhead")); };
+function translateNode(n, whole) {
   if (LANG !== "en") return;
-  if (n.nodeType === 3) { if (n.parentElement && n.parentElement.closest("input,textarea,.notr")) return; const t = tr(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; return; }
+  // Garde-fou : un texte déjà traduit par nous n'est pas retraduit (une traduction ne peut pas s'alimenter elle-même)
+  if (n.nodeType === 3) { if (n.parentElement && n.parentElement.closest("input,textarea,.notr")) return; if (TRDONE.get(n) === n.nodeValue) return; const t = tr(n.nodeValue, whole || isPx(n)); if (t !== n.nodeValue) n.nodeValue = t; TRDONE.set(n, t); return; }
+  if (n.nodeType === 11) { for (const c of n.childNodes) translateNode(c, true); return; } // racine isolée (onglet Proxmox)
   if (n.nodeType !== 1) return;
-  for (const a of ["placeholder", "title", "aria-label"]) { const v = n.getAttribute(a); if (v) { const t = tr(v); if (t !== v) n.setAttribute(a, t); } }
-  for (const c of n.childNodes) translateNode(c);
+  const w = whole || isPx(n);
+  for (const a of ["placeholder", "title", "aria-label"]) { const v = n.getAttribute(a); if (v) { const t = tr(v, w); if (t !== v) n.setAttribute(a, t); } }
+  for (const c of n.childNodes) translateNode(c, w);
 }
 if (LANG === "en") {
   new MutationObserver((ms) => { for (const m of ms) {
-    if (m.type === "childList") m.addedNodes.forEach(translateNode);
+    if (m.type === "childList") m.addedNodes.forEach((x) => translateNode(x));
     else if (m.type === "characterData") translateNode(m.target);
     else if (m.type === "attributes") translateNode(m.target);
   } }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
@@ -1975,57 +2053,80 @@ async function openSource() {
 }
 $("srcbtn").onclick = () => openSource();
 
-// ---------- onglets « Local » et « Proxmox » (2g.2) ----------
-// « Proxmox » affiche la page VM Factory du conteneur dans le lanceur, par son relais local (127.0.0.1) : le relais
-// n'accepte que le certificat validé ici, et la page garde sa connexion (compte du conteneur).
+// ---------- onglets « Local » et « Proxmox » (2g.3) ----------
+// « Proxmox » : la page de VM Factory pour Proxmox, dessinée dans le lanceur, sous son en-tête, sans cadre : ses styles,
+// son contenu et son script viennent du lanceur (/px/page.*), dans une racine isolée (shadow DOM) ; seules les données
+// viennent du conteneur, par le relais du lanceur (/px/api/…), qui vérifie le certificat validé au premier réglage.
 UI.app = store.get("vmf-app") === "proxmox" ? "proxmox" : "local";
-let pxShown = "", pxEdit = false;
+let pxMounted = false, pxEdit = false;
 function showApp(name) {
   UI.app = name; store.set("vmf-app", name);
+  document.documentElement.dataset.mode = name === "proxmox" ? "proxmox" : "local";
   $("app-local").setAttribute("aria-selected", String(name === "local")); $("app-px").setAttribute("aria-selected", String(name === "proxmox"));
-  $("localview").hidden = name !== "local"; $("pxview").hidden = name !== "proxmox";
-  if (name === "proxmox") renderPx(false);
+  if (name === "proxmox") renderPx();
 }
 $("app-local").onclick = () => showApp("local");
 $("app-px").onclick = () => showApp("proxmox");
-// force : redessiner même si l'adresse n'a pas changé. La page du conteneur (cadre) n'est rechargée que si l'adresse change.
-function renderPx(force) {
+function renderPx() {
   if (!S) return;
-  const want = S.relais && !pxEdit ? "page|" + S.relais + "|" + S.proxmox : "form";
-  if (!force && want === pxShown) return;
-  pxShown = want;
-  const v = $("pxview"); v.textContent = "";
-  if (want !== "form") {
-    const frame = el("iframe", { id: "pxframe", src: S.relais, title: "VM Factory sur Proxmox", allow: "clipboard-write" });
-    v.append(el("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:10px" },
-      el("span", { class: "small subt" }, "VM Factory sur Proxmox · ", el("span", { class: "mono notr" }, S.proxmox)),
-      el("span", { style: "flex:1" }),
-      el("button", { type: "button", class: "sm", onclick: () => { frame.src = S.relais; } }, "Recharger"),
-      el("button", { type: "button", class: "sm", onclick: () => { pxEdit = true; renderPx(true); } }, "Modifier l'adresse")), frame);
-    return;
+  const setup = !S.relais || pxEdit;
+  $("pxset").hidden = !setup; $("pxhost").hidden = setup;
+  if (setup) { if (!$("pxset").firstChild) renderPxSetup(); return; }
+  mountPx();
+}
+async function mountPx() {
+  if (pxMounted) return;
+  pxMounted = true;
+  const host = $("pxhost");
+  const root = host.attachShadow({ mode: "open" });
+  try {
+    const [css, html] = await Promise.all(["/px/page.css", "/px/page.html"].map((u) => fetch(u, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(u + " : " + r.status); return r.text(); })));
+    // Contenu embarqué dans le lanceur lui-même (pas de donnée du conteneur à ce stade)
+    root.innerHTML = "<style>" + css + "</style>" + html;
+  } catch (e) { pxMounted = false; host.replaceWith(Object.assign(host.cloneNode(false), { id: "pxhost" })); $("pxset").hidden = false; $("pxset").textContent = e.message; return; }
+  // L'en-tête de la page rejoint celui du lanceur : choix du serveur à côté des onglets, compte à droite
+  const sel = root.querySelector("header.top .srvsel"), usr = root.querySelector("header.top .user");
+  if (sel) $("pxSrvSlot").append(sel);
+  if (usr) $("pxUserSlot").append(usr);
+  $("pxUserSlot").append(el("button", { type: "button", class: "rightsbtn", style: "height:40px;padding:0 14px;background:transparent",
+    title: "Changer l'adresse du conteneur VM Factory", onclick: () => { pxEdit = true; $("pxset").textContent = ""; renderPx(); } }, "Conteneur"));
+  if (LANG === "en") {
+    try { const d = await (await fetch("/px/en.json", { cache: "no-store" })).json(); addDict(d.dict, d.patterns); } catch (e) { /* sans dictionnaire : textes en français */ }
+    TRDONE = new WeakMap(); // l'en-tête a été traduit avant ce dictionnaire : on le reprend
+    translateNode(document.querySelector("header.top"));
+    translateNode(root);
+    new MutationObserver((ms) => { for (const m of ms) {
+      if (m.type === "childList") m.addedNodes.forEach((x) => translateNode(x)); else translateNode(m.target);
+    } }).observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["placeholder", "title", "aria-label"] });
   }
-  // Réglage : adresse, test (certificat), empreinte comparée, enregistrement
+  // Choix du serveur et compte : seulement une fois connecté (pas sur l'écran de connexion)
+  const onShow = (id) => { for (const n of [sel, usr]) if (n) n.hidden = id !== "app"; };
+  onShow("loading");
+  window.VMF_INTEGRE = { root, host, base: "/px", headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow };
+  document.body.append(el("script", { src: "/px/page.js" }));
+}
+function renderPxSetup() {
+  const box = $("pxset"); box.textContent = "";
   let tested = null;
-  const url = el("input", { class: "mono", value: S.proxmox || "", placeholder: "https://192.0.2.50", spellcheck: "false", "aria-label": "Adresse de VM Factory sur Proxmox",
+  const url = el("input", { value: S.proxmox || "", placeholder: "https://192.0.2.50", spellcheck: "false", "aria-label": "Adresse du conteneur",
     oninput: () => { tested = null; out.textContent = ""; err.textContent = ""; upd(); } });
   const out = el("div", { class: "stack", style: "gap:8px" });
-  const err = el("p", { class: "small badt", style: "margin:0", role: "alert" });
-  const ok = el("input", { type: "checkbox", onchange: () => upd() });
-  const save = el("button", { type: "button", class: "primary", disabled: true, title: "Testez d'abord l'adresse" }, "Enregistrer");
+  const err = el("p", { class: "badp", role: "alert" });
+  const ok = el("input", { type: "checkbox", style: "width:18px;height:18px;accent-color:#E57000", onchange: () => upd() });
+  const save = el("button", { type: "button", class: "go", disabled: true, title: "Testez d'abord l'adresse" }, "Enregistrer et se connecter");
   function upd() { save.disabled = !tested || (!tested.reconnu && !ok.checked); }
   async function test() {
     tested = null; out.textContent = ""; err.textContent = ""; upd();
     try {
       const r = await api("/api/source/proxmox/tester", { url: url.value.trim() });
       tested = r;
-      out.append(el("p", { class: "small okt", style: "margin:0" }, "VM Factory sur Proxmox répond à cette adresse."));
-      if (r.reconnu) out.append(el("p", { class: "small subt", style: "margin:0" }, "Certificat reconnu par ce PC."));
+      out.append(el("p", { class: "okp" }, "VM Factory sur Proxmox répond à cette adresse."));
+      if (r.reconnu) out.append(el("p", { class: "sub" }, "Certificat reconnu par ce PC."));
       else {
         ok.checked = false;
-        out.append(el("b", { class: "small" }, "Empreinte du certificat présentée par ce serveur"),
-          el("div", { class: "mono small notr", style: "word-break:break-all;padding:8px 10px;border:1px solid var(--field);border-radius:8px" }, r.empreinte),
-          el("span", { class: "xs mute" }, "Comparez-la avec celle affichée à la fin de l'installation du conteneur (« Empreinte du certificat »). Si elles diffèrent, n'enregistrez pas : un autre certificat sera ensuite refusé."),
-          el("label", { class: "small", style: "display:flex;gap:8px;align-items:center" }, ok, "J'ai comparé : l'empreinte est identique."));
+        out.append(el("b", {}, "Empreinte du certificat présentée par le conteneur"), el("div", { class: "fp notr" }, r.empreinte),
+          el("span", { class: "sub" }, "Comparez-la avec la ligne « Empreinte du certificat » de la fin de l'installation du conteneur. Si elles diffèrent, n'enregistrez pas : un autre certificat sera ensuite refusé."),
+          el("label", { style: "display:flex;gap:8px;align-items:center" }, ok, "J'ai comparé : l'empreinte est identique."));
       }
     } catch (e) { err.textContent = e.message; }
     upd();
@@ -2033,17 +2134,19 @@ function renderPx(force) {
   save.onclick = async () => {
     err.textContent = ""; save.disabled = true;
     try {
-      const r = await api("/api/source/proxmox", { url: tested.url, empreinte: tested.reconnu ? "" : tested.empreinte });
-      S.proxmox = r.proxmox; S.relais = r.relais; pxEdit = false; renderPx(true);
+      await api("/api/source/proxmox", { url: tested.url, empreinte: tested.reconnu ? "" : tested.empreinte });
+      if (pxMounted) { location.reload(); return; } // autre conteneur : on repart d'une page propre
+      S.proxmox = tested.url; S.relais = true; pxEdit = false; renderPx();
     } catch (e) { err.textContent = e.message; upd(); }
   };
-  v.append(el("section", { class: "card stack", style: "max-width:860px" },
-    el("h2", { style: "margin:0" }, "VM Factory sur Proxmox"),
-    el("p", { class: "small subt", style: "margin:0" }, "Indiquez l'adresse de la page VM Factory installée dans votre conteneur Proxmox (celle affichée à la fin de son installation). Elle s'affichera ici, dans le lanceur."),
+  const remove = async () => { try { await api("/api/source/proxmox", { url: "" }); location.reload(); } catch (e) { err.textContent = e.message; } };
+  box.append(el("div", { class: "pxset" },
+    el("h2", {}, "Relier ce lanceur à VM Factory sur Proxmox"),
+    el("p", { class: "sub" }, "Indiquez l'adresse affichée à la fin de l'installation du conteneur. À faire une seule fois."),
     url,
     el("div", { style: "display:flex;gap:8px;flex-wrap:wrap" }, el("button", { type: "button", onclick: test }, "Tester"), save,
-      S.proxmox ? el("button", { type: "button", class: "sm", onclick: async () => { try { await api("/api/source/proxmox", { url: "" }); S.proxmox = ""; S.relais = ""; pxEdit = false; renderPx(true); } catch (e) { err.textContent = e.message; } } }, "Retirer l'adresse") : null,
-      pxEdit && S.relais ? el("button", { type: "button", class: "sm", onclick: () => { pxEdit = false; renderPx(true); } }, "Annuler") : null),
+      pxEdit ? el("button", { type: "button", onclick: () => { pxEdit = false; box.textContent = ""; renderPx(); } }, "Annuler") : null,
+      pxEdit && S.proxmox ? el("button", { type: "button", onclick: remove }, "Retirer l'adresse") : null),
     out, err));
 }
 
@@ -2074,7 +2177,7 @@ async function refresh() {
   const noCat = !(S.catalog.templates || []).length;
   $("srvtxt").textContent = (srcName(S.server) || tr("Aucune source d'images")) + tr(noCat ? " · à choisir" : S.offline ? " · hors ligne (images du PC seulement)" : "");
   $("srvdot").style.background = S.offline || noCat ? "#E5A50A" : "#4CC38A";
-  renderPx(false);
+  if (UI.app === "proxmox" && !pxMounted) renderPx();
   renderUpdateBar();
   { const v = (S.launcher || {}).version || "", m = /^(\d{4})(\d{2})(\d{2})\.(\d{2})(\d{2})$/.exec(v);
     $("vertxt").textContent = m ? (LANG === "en" ? `Launcher version ${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : `Version du lanceur : ${m[3]}/${m[2]}/${m[1]} ${m[4]}h${m[5]}`) : v ? (LANG === "en" ? "Launcher version " : "Version du lanceur : ") + v : ""; }
@@ -2086,6 +2189,7 @@ $("tab-one").onclick = () => { UI.addTab = "one"; store.set("vmf-addtab", "one")
 $("tab-many").onclick = () => { UI.addTab = "many"; store.set("vmf-addtab", "many"); renderForm(true); };
 $("tab-vms").onclick = () => { UI.tab = "vms"; store.set("vmf-tab", "vms"); renderVMs(); };
 $("tab-grp").onclick = () => { UI.tab = "groups"; store.set("vmf-tab", "groups"); renderVMs(); };
+showApp(UI.app);
 refresh().then(() => { renderAll(true); showApp(UI.app); });
 setInterval(() => { if (!UI.quit && !$("dlg").open && !document.hidden) refresh(); }, 5000);
 // Présence de la page : le lanceur s'arrête seul quand plus aucune page n'est ouverte (onglet ou navigateur fermé).

@@ -515,19 +515,27 @@
 "use strict";
 // Toutes les données (noms de VM, messages de Proxmox) sont insérées avec textContent, jamais en HTML :
 // un nom de VM piégé ne peut donc pas exécuter de code dans la page.
-const $ = (id) => document.getElementById(id);
+// Mode intégré : la même page, affichée DANS le lanceur local (onglet « Proxmox »), sans cadre. Le lanceur
+// définit window.VMF_INTEGRE = { root, host, base, headers } avant de charger ce script : root = la racine isolée
+// (shadow DOM) qui contient la page, base = préfixe des appels (relais du lanceur vers le conteneur). Sans lui,
+// rien ne change : la page fonctionne seule, servie par le conteneur.
+const VMF = window.VMF_INTEGRE || null;
+const ROOT = VMF ? VMF.root : document;
+// Les éléments de l'en-tête (choix du serveur, droits, compte) sont, en mode intégré, dans l'en-tête du lanceur.
+const $ = (id) => ROOT.getElementById(id) || document.getElementById(id);
+const evTarget = (ev) => (ev.composedPath ? ev.composedPath()[0] : ev.target); // vraie cible, même dans le lanceur
 const el = (tag, attrs, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else e.setAttribute(k, v); }
   for (const k of kids) e.append(k);
   return e;
 };
-const show = (id) => { for (const s of ["loading", "first", "login", "app"]) $(s).hidden = s !== id; };
+const show = (id) => { for (const s of ["loading", "first", "login", "app"]) $(s).hidden = s !== id; if (VMF && VMF.onShow) VMF.onShow(id); };
 
 async function api(path, body) {
-  const opt = { headers: { "X-VMF": "1" }, credentials: "same-origin" };
+  const opt = { headers: Object.assign({ "X-VMF": "1" }, VMF ? VMF.headers : {}), credentials: "same-origin" };
   if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
-  const r = await fetch(path, opt);
+  const r = await fetch((VMF ? VMF.base : "") + path, opt);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(data.erreur || ("erreur " + r.status)); e.status = r.status; throw e; }
   return data;
@@ -585,7 +593,7 @@ async function refreshServerStates() {
     if (!$("srvList").hidden) renderServerList();
   } catch (e) { /* la liste garde l'état précédent */ }
 }
-document.addEventListener("click", (ev) => { if (!$("srvBtn").parentElement.contains(ev.target)) { $("srvList").hidden = true; $("srvBtn").setAttribute("aria-expanded", "false"); } });
+document.addEventListener("click", (ev) => { if (!$("srvBtn").parentElement.contains(evTarget(ev))) { $("srvList").hidden = true; $("srvBtn").setAttribute("aria-expanded", "false"); } });
 
 // Serveur choisi en dernier, mémorisé dans ce navigateur (confort seulement : rien de sensible)
 const remember = { get: () => { try { return localStorage.getItem("vmf-srv"); } catch (e) { return null; } },
@@ -1004,7 +1012,7 @@ async function majAction(vmid, action, extra) {
 const majRunning = new Set();
 function renderMajJobs(jobs) {
   let ended = false;
-  for (const box of document.querySelectorAll("#majList .job")) {
+  for (const box of ROOT.querySelectorAll("#majList .job")) {
     const vmid = Number(box.dataset.vmid);
     const j = (jobs || []).find((x) => majActs.includes(x.action) && x.vmid === vmid);
     const row = box.parentElement;
@@ -1081,7 +1089,7 @@ function auditCard(ch, a) {
 
 // État des sauvegardes lancées depuis l'audit (affiché sur la ligne de la VM)
 function renderBackupJobs(jobs) {
-  for (const span of document.querySelectorAll(".bkstate")) {
+  for (const span of ROOT.querySelectorAll(".bkstate")) {
     const j = (jobs || []).find((x) => x.action === "sauvegarder" && String(x.vmid) === span.dataset.vmid);
     span.textContent = !j ? "" : j.etat === "en_cours" ? "en cours…" : j.etat === "ok" ? "✓ faite" : "échec : " + j.message;
     span.style.color = !j ? "" : j.etat === "echec" ? "var(--bad)" : j.etat === "ok" ? "#9BE3B0" : "var(--warn)";
@@ -1095,18 +1103,18 @@ function osTabs(dlg, win) {
   for (const e of dlg.querySelectorAll(".os-linux")) e.hidden = win;
   for (const e of dlg.querySelectorAll(".os-win")) e.hidden = !win;
 }
-for (const t of document.querySelectorAll(".osTab")) t.addEventListener("click", () => osTabs(t.closest("dialog"), t.dataset.os === "win"));
+for (const t of ROOT.querySelectorAll(".osTab")) t.addEventListener("click", () => osTabs(t.closest("dialog"), t.dataset.os === "win"));
 
 // --- Tutoriel « Ajouter un modèle » ---
 function openModelTuto() {
   const sv = (last && last.serveur) || {};
   $("mSrv").textContent = sv.nom || "";
-  for (const e of document.querySelectorAll(".m-iso")) e.textContent = sv.stockage_iso || "local";
-  for (const e of document.querySelectorAll(".m-user")) e.textContent = "user"; // compte par défaut de preparer.sh
-  document.querySelector(".m-create").textContent = "qm create 9001 --name vmf-debian --machine q35 --ostype l26 --cores 2 --memory 2048 --sata0 " +
+  for (const e of ROOT.querySelectorAll(".m-iso")) e.textContent = sv.stockage_iso || "local";
+  for (const e of ROOT.querySelectorAll(".m-user")) e.textContent = "user"; // compte par défaut de preparer.sh
+  ROOT.querySelector(".m-create").textContent = "qm create 9001 --name vmf-debian --machine q35 --ostype l26 --cores 2 --memory 2048 --sata0 " +
     (sv.stockage_vm || "local-lvm") + ":20 --net0 e1000,bridge=" + (sv.pont || "vmbr0") + " --ide2 " + (sv.stockage_iso || "local") +
     ":iso/NOM.iso,media=cdrom --boot \"order=sata0;ide2\" --agent 1 --pool " + (sv.pool || "vmfactory");
-  document.querySelector(".m-cd").textContent = "qm set 9001 --ide2 " + (sv.stockage_iso || "local") + ":iso/vmf-model-tools.iso,media=cdrom";
+  ROOT.querySelector(".m-cd").textContent = "qm set 9001 --ide2 " + (sv.stockage_iso || "local") + ":iso/vmf-model-tools.iso,media=cdrom";
   $("mCDState").textContent = "";
   $("modelDlg").showModal();
 }
@@ -1130,20 +1138,20 @@ const zoneOf = (b) => b.parentElement && b.parentElement.dataset.zone;
 const blocksIn = (zone) => [...zone.children].filter((c) => c.dataset && c.dataset.block);
 function readLayout() {
   const zones = {};
-  for (const z of document.querySelectorAll("[data-zone]")) zones[z.dataset.zone] = blocksIn(z).map((b) => b.dataset.block);
+  for (const z of ROOT.querySelectorAll("[data-zone]")) zones[z.dataset.zone] = blocksIn(z).map((b) => b.dataset.block);
   if (!zones.audit.length && layout && layout.zones.audit) zones.audit = layout.zones.audit; // audit pas encore affiché
-  const masques = [...document.querySelectorAll("[data-block].blk-hidden")].map((b) => b.dataset.block);
-  if (layout && !document.querySelector("#aGrid [data-block]")) for (const m of layout.masques || []) if (m.startsWith("a-") && !masques.includes(m)) masques.push(m);
+  const masques = [...ROOT.querySelectorAll("[data-block].blk-hidden")].map((b) => b.dataset.block);
+  if (layout && !ROOT.querySelector("#aGrid [data-block]")) for (const m of layout.masques || []) if (m.startsWith("a-") && !masques.includes(m)) masques.push(m);
   return { version: 1, zones, masques };
 }
 // Range une zone selon la disposition enregistrée ; les blocs inconnus de la disposition restent à la fin.
 function applyZone(name, lay) {
   lay = lay || layout;
-  const zone = document.querySelector('[data-zone="' + name + '"]');
+  const zone = ROOT.querySelector('[data-zone="' + name + '"]');
   if (!zone || !lay) return;
   const ids = (lay.zones || {})[name] || [];
   for (const id of ids) {
-    const b = document.querySelector('[data-block="' + id + '"]');
+    const b = ROOT.querySelector('[data-block="' + id + '"]');
     if (b && (b.parentElement === zone || (MIXABLE.has(name) && MIXABLE.has(zoneOf(b))))) zone.append(b);
   }
   for (const b of blocksIn(zone)) if (!ids.includes(b.dataset.block)) zone.append(b);
@@ -1152,7 +1160,7 @@ function applyZone(name, lay) {
 function applyLayout(lay) { for (const z of ["jauges", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); fixBas(); }
 // Zone du bas sans bloc visible : sans marge (le bloc des mises à jour est caché tant qu'il n'est pas chargé)
 function fixBas() {
-  const z = document.querySelector('[data-zone="bas"]');
+  const z = ROOT.querySelector('[data-zone="bas"]');
   if (z) z.classList.toggle("vide", !blocksIn(z).some((b) => !b.hidden && !b.classList.contains("blk-hidden")));
 }
 // Disposition du serveur affiché : on repart de la disposition par défaut, puis on applique la sienne.
@@ -1185,10 +1193,11 @@ function updateBang() {
   const shown = critIds.filter((id) => !hidden.has("a-" + id));
   $("auditBang").hidden = !shown.length;
   if (shown.length) $("auditBang").title = shown.length + " case(s) critique(s)";
+  if (VMF && VMF.onBang) VMF.onBang(shown.length); // « ! » sur l'onglet « Proxmox » du lanceur
 }
 // Barre de chaque bloc en mode disposition : poignée, flèches, œil.
 function decorate() {
-  for (const b of document.querySelectorAll("[data-block]")) {
+  for (const b of ROOT.querySelectorAll("[data-block]")) {
     b.draggable = true;
     if (b.querySelector(":scope > .blkbar")) continue;
     const hide = el("button", { type: "button", title: "Masquer / afficher ce bloc" }, "👁");
@@ -1210,18 +1219,18 @@ function moveStep(b, dir) {
   else if (MIXABLE.has(zone.dataset.zone)) {
     const k = order.indexOf(zone.dataset.zone) + dir;
     if (k < 0 || k >= order.length) return;
-    const next = document.querySelector('[data-zone="' + order[k] + '"]');
+    const next = ROOT.querySelector('[data-zone="' + order[k] + '"]');
     if (dir > 0) next.prepend(b); else next.append(b);
   } else return;
   saveLayout(); b.scrollIntoView({ block: "nearest" });
 }
 function setEditing(on) {
   editing = on;
-  document.body.classList.toggle("editing", on);
+  (VMF ? VMF.host : document.body).classList.toggle("editing", on);
   $("layoutBar").hidden = !on; $("layoutSaved").textContent = "";
   $("layoutBtn").setAttribute("aria-pressed", String(on));
   if (on) decorate();
-  else for (const b of document.querySelectorAll("[data-block]")) { b.draggable = false; const bar = b.querySelector(":scope > .blkbar"); if (bar) bar.remove(); }
+  else for (const b of ROOT.querySelectorAll("[data-block]")) { b.draggable = false; const bar = b.querySelector(":scope > .blkbar"); if (bar) bar.remove(); }
 }
 $("layoutBtn").addEventListener("click", () => setEditing(!editing));
 $("layoutDone").addEventListener("click", () => setEditing(false));
@@ -1243,7 +1252,7 @@ $("layoutAll").addEventListener("click", async () => {
 // La zone visée est celle sous la souris, ou à défaut la plus proche : inutile de viser exactement l'intérieur
 // d'une colonne (une colonne courte compte jusqu'en bas de sa voisine).
 const mark = el("div", { class: "dropmark", hidden: "" });
-document.body.append(mark);
+(VMF ? VMF.root : document.body).append(mark);
 function zoneRect(zone) {
   const r = zone.getBoundingClientRect(), box = { left: r.left, right: r.right, top: r.top, bottom: Math.max(r.bottom, r.top + 60) };
   if (zone.dataset.zone === "gauche" || zone.dataset.zone === "droite") {
@@ -1257,7 +1266,7 @@ function dist(b, x, y) {
 }
 function dropTarget(x, y) {
   const from = zoneOf(dragged);
-  const zones = [...document.querySelectorAll("[data-zone]")].filter((z) => {
+  const zones = [...ROOT.querySelectorAll("[data-zone]")].filter((z) => {
     const to = z.dataset.zone;
     return z.offsetParent !== null && (to === from || (MIXABLE.has(from) && MIXABLE.has(to)));
   });
@@ -1281,7 +1290,8 @@ function dropTarget(x, y) {
   return { zone, before, line: { top: r.top, height: r.height, width: 4, left: after ? r.right + 6 : r.left - 10 } };
 }
 document.addEventListener("dragstart", (ev) => {
-  const b = editing && ev.target.closest && ev.target.closest("[data-block]");
+  const t = evTarget(ev);
+  const b = editing && t.closest && t.closest("[data-block]");
   if (!b) return;
   dragged = b; dropAt = null;
   ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", b.dataset.block);
@@ -1453,7 +1463,7 @@ $("tabWin").addEventListener("click", () => tutoTab(true));
 $("tutoOpen").addEventListener("click", () => { setLvlCmd($("tutoDlg"), aPicker ? aPicker.get() : "vmfactory"); tutoTab(/Windows/i.test(navigator.userAgent)); $("tutoDlg").showModal(); });
 $("tutoClose").addEventListener("click", () => $("tutoDlg").close());
 // Boutons « Copier »
-for (const b of document.querySelectorAll(".cmd button")) b.addEventListener("click", async () => {
+for (const b of ROOT.querySelectorAll(".cmd button")) b.addEventListener("click", async () => {
   const text = b.previousElementSibling.textContent;
   try { await navigator.clipboard.writeText(text); b.textContent = "Copié"; }
   catch (e) { const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); b.textContent = "Sélectionné"; }

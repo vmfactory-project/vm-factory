@@ -159,7 +159,7 @@ func (s *Server) sourceProxmox(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	writeJSON(w, map[string]string{"proxmox": cur.Proxmox, "relais": s.relayURL()})
+	writeJSON(w, map[string]any{"proxmox": cur.Proxmox, "relais": cur.Proxmox != ""})
 }
 
 func (s *Server) sourceProxmoxTest(w http.ResponseWriter, r *http.Request) {
