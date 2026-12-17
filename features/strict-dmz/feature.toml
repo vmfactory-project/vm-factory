@@ -1,5 +1,0 @@
-name = "DMZ isolée"
-name_en = "Isolated DMZ"
-description = "La DMZ ne peut pas initier de connexion vers lan_client ni lan_server (elle garde l'accès à Internet). Appliqué par la configuration pfSense."
-description_en = "The DMZ cannot initiate connections to lan_client or lan_server (it keeps Internet access). Applied by the pfSense configuration."
-launcher_handled = ["freebsd"]

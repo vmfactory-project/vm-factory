@@ -1,9 +1,0 @@
-name = "Serveur web Nginx"
-name_en = "Nginx web server"
-description = "Installe Nginx avec une page d'accueil indiquant le nom et l'adresse de la machine."
-description_en = "Installs Nginx with a home page showing the machine's name and address."
-version = "1.0"
-duration = "1 à 2 min"
-conflicts = ["apache", "glpi"]   # même port 80 (GLPI installé avant Nginx occupe déjà le port 80)
-message = "Nginx est installé. Ouvrez http://{ip}/ depuis une VM du même réseau."
-message_en = "Nginx is installed. Open http://{ip}/ from a VM on the same network."

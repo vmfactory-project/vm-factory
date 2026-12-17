@@ -1,8 +1,0 @@
-name = "Clients Telnet et TFTP"
-name_en = "Telnet and TFTP clients"
-description = "Active les clients Telnet et TFTP de Windows (tests de ports, transfert de fichiers vers un équipement réseau)."
-description_en = "Enables the Windows Telnet and TFTP clients (port tests, file transfers to network devices)."
-version = "1.0"
-duration = "1 min"
-message = "Clients installés : commandes « telnet » et « tftp » disponibles dans une nouvelle invite de commandes."
-message_en = "Clients installed: « telnet » and « tftp » commands available in a new command prompt."
