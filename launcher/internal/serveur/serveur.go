@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/retirer", s.api(true, s.removeServer))
 	mux.HandleFunc("/api/serveurs/lecture-seule", s.api(true, s.readOnlySet))
 	mux.HandleFunc("/api/serveurs/plage", s.api(true, s.rangeSet))
+	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	return securityHeaders(mux)
 }
@@ -362,6 +363,8 @@ type vmRow struct {
 	Status string   `json:"etat"`
 	IPs    []string `json:"ips"`
 	Busy   bool     `json:"occupee,omitempty"` // une opération est en cours sur cette VM
+	// Adopted : VM hors de la plage confiée une à une à VM Factory (bouton « Adopter »)
+	Adopted bool `json:"adoptee,omitempty"`
 	// Modèles : famille reconnue, ou raison pour laquelle on ne peut pas encore s'en servir.
 	Family   string `json:"famille,omitempty"`
 	Unusable string `json:"indisponible,omitempty"`
@@ -451,10 +454,11 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 				l.Family = f
 			}
 			models = append(models, l)
-		} else if g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax {
+		} else if !cfg.InScope(g.VMID) {
 			// VM du pool hors de la plage de VM Factory : seulement présentée (VM Factory n'y touche pas)
 			outside = append(outside, vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status})
 		} else {
+			l.Adopted = g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax
 			vms = append(vms, l)
 		}
 	}
@@ -557,7 +561,7 @@ func ownTasks(all []pve.Task, cfg pve.Config, max int) []pve.Task {
 	out := []pve.Task{}
 	for _, t := range all {
 		id, err := strconv.Atoi(t.ID)
-		mine := strings.HasPrefix(t.User, user) || (err == nil && id >= cfg.VMIDMin && id <= cfg.VMIDMax)
+		mine := strings.HasPrefix(t.User, user) || (err == nil && cfg.InScope(id))
 		if mine && len(out) < max {
 			out = append(out, t)
 		}

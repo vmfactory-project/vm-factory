@@ -207,6 +207,13 @@ func WriteConfig(path string, c Config) error {
 	if c.ReadOnly {
 		b.WriteString("lecture_seule = true\n")
 	}
+	if len(c.Adopted) > 0 {
+		ids := make([]string, len(c.Adopted))
+		for i, id := range c.Adopted {
+			ids[i] = strconv.Itoa(id)
+		}
+		line("vm_adoptees", strings.Join(ids, ","))
+	}
 	if len(c.Bridges) > 0 {
 		keys := make([]string, 0, len(c.Bridges))
 		for k := range c.Bridges {

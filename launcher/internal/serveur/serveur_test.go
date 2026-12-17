@@ -792,6 +792,22 @@ func TestUpdates(t *testing.T) {
 	if w := req("GET", "/api/tableau?srv=demo", ""); !strings.Contains(w.Body.String(), `"hors_plage":[{"vmid":8000`) {
 		t.Fatalf("VM hors plage : %s", w.Body.String())
 	}
+	// Adoption de la VM 8000 (hors plage) : elle revient dans « Mes VM », marquée « adoptée » ; puis rendue
+	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":8000,"adopter":true}`); w.Code != 200 {
+		t.Fatalf("adopter : %d %s", w.Code, w.Body.String())
+	}
+	if w := req("GET", "/api/tableau?srv=demo", ""); !strings.Contains(w.Body.String(), `"adoptee":true`) || strings.Contains(w.Body.String(), `"hors_plage":[{`) {
+		t.Fatalf("VM adoptée : %s", w.Body.String())
+	}
+	if !s.Servers[0].Client.Config().InScope(8000) {
+		t.Fatal("VM adoptée hors du périmètre")
+	}
+	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":100,"adopter":true}`); w.Code != 400 {
+		t.Fatalf("VM hors pool adoptée : %d", w.Code)
+	}
+	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":8000,"adopter":false}`); w.Code != 200 || s.Servers[0].Client.Config().InScope(8000) {
+		t.Fatalf("rendre : %d", w.Code)
+	}
 	if w := req("POST", "/api/serveurs/plage", `{"srv":"demo","min":9000,"max":8000}`); w.Code != 400 {
 		t.Fatalf("plage à l'envers acceptée : %d", w.Code)
 	}
@@ -814,6 +830,16 @@ func TestUpdates(t *testing.T) {
 	}
 	if v, _ := fake.Get(8001); v.Status != "stopped" {
 		t.Fatalf("VM 8001 pas rééteinte : %s", v.Status)
+	}
+	// Vérification d'une VM éteinte : refusée sans « allumer » ; avec, allumée, vérifiée puis rééteinte
+	if w := req("POST", "/api/maj/action", `{"srv":"demo","vmid":8001,"action":"verifier"}`); w.Code != 400 {
+		t.Fatalf("VM éteinte vérifiée sans l'allumer : %d", w.Code)
+	}
+	if w := req("POST", "/api/maj/action", `{"srv":"demo","vmid":8001,"action":"verifier","allumer":true}`); w.Code != 200 {
+		t.Fatalf("vérifier une VM éteinte : %d %s", w.Code, w.Body.String())
+	}
+	if j := wait("verifier", 8001); j.State != "ok" || !strings.Contains(j.Message, "rééteinte") {
+		t.Fatalf("vérification d'une VM éteinte : %+v", j)
 	}
 	// Redescendu au niveau « audit », le jeton ne peut plus lancer de commande dans une VM (Proxmox refuse)
 	fake.SetLevel("audit")

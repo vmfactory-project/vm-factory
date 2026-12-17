@@ -140,7 +140,6 @@
 "pas d'apt-get : non prise en charge": "no apt-get: not supported",
 "Fait le ": "Done on ",
 "✓ faite": "✓ done",
-"Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas. Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la mise à jour, puis la rééteint. Les instantanés": "Only Debian or Ubuntu VMs whose guest agent is running can be checked and updated; containers cannot. A stopped VM keeps its last known state; “turn it on” starts it for the update, then turns it off again. The snapshots",
 "restent dans Proxmox (VM > Instantanés) : supprimez-les quand la mise à jour vous convient.": "stay in Proxmox (VM > Snapshots): delete them once you are happy with the update.",
 "Dernières tâches": "Recent tasks",
 "historique de Proxmox": "Proxmox history",
@@ -455,9 +454,47 @@
 "Début de la plage": "Range start",
 "Fin de la plage": "Range end",
 "plage invalide : un début d'au moins 100 et une fin au moins égale au début (ex. 8000 à 8999)": "invalid range: a start of at least 100 and an end at least equal to the start (e.g. 8000 to 8999)",
-"une opération est en cours sur ce serveur : attendez la fin avant de changer la plage": "an operation is running on this server: wait for it to finish before changing the range"
+"une opération est en cours sur ce serveur : attendez la fin avant de changer la plage": "an operation is running on this server: wait for it to finish before changing the range",
+"Vérifier d'abord": "Check first",
+"Cochez « l'allumer » pour vérifier une VM éteinte": "Tick “turn it on” to check a VM that is off",
+"Démarre la VM le temps de la vérification ou de la mise à jour, puis la rééteint": "Starts the VM for the check or the update, then turns it off again",
+"Liste des mises à jour inconnue : cette VM n'a pas été vérifiée, ou ses dépôts étaient injoignables. Vérifiez d'abord pour savoir ce qui sera installé.": "Update list unknown: this VM has not been checked, or its repositories were unreachable. Check first to know what will be installed.",
+"Un instantané sera pris juste avant, pour pouvoir revenir en arrière.": "A snapshot will be taken just before, so you can go back.",
+"Pas d'instantané : impossible de revenir en arrière depuis VM Factory.": "No snapshot: going back from VM Factory will not be possible.",
+"La VM est éteinte : elle sera allumée le temps de la mise à jour, puis rééteinte.": "The VM is off: it will be turned on for the update, then turned off again.",
+"non vérifiable": "cannot be checked",
+"Paquets": "Packages",
+"dépôts injoignables (VM sans accès Internet ?) : la liste des mises à jour n'a pas pu être relue": "repositories unreachable (VM without Internet access?): the update list could not be read again",
+"dépôts injoignables (VM sans accès Internet ?) : rien n'a été installé": "repositories unreachable (VM without Internet access?): nothing was installed",
+"VM éteinte : cochez « l'allumer » pour la vérifier": "VM off: tick “turn it on” to check it",
+"VM du pool hors de la plage, adoptée": "Pool VM outside the range, adopted",
+"Adopter": "Adopt",
+"Rendre": "Release",
+"Confier cette VM à VM Factory sans changer la plage": "Hand this VM over to VM Factory without changing the range",
+"Ne plus confier cette VM à VM Factory (elle reste dans Proxmox)": "Stop handing this VM over to VM Factory (it stays in Proxmox)",
+"Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas. Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés": "Only Debian or Ubuntu VMs whose guest agent is running can be checked and updated; containers cannot. A stopped VM keeps its last known state; “turn it on” starts it for the check or the update, then turns it off again. The snapshots"
 },
 "patterns": [
+[
+"^Mettre à jour « (.+) » \\?$",
+"Update “$1”?",
+""
+],
+[
+"^(\\d+) mise\\(s\\) à jour à installer \\(liste vérifiée le (.+)\\)\\.$",
+"$1 update(s) to install (list checked on $2).",
+""
+],
+[
+"^Aucune mise à jour connue \\(vérifiée le (.+)\\) : la liste a peut-être changé depuis\\.$",
+"No known update (checked on $1): the list may have changed since.",
+""
+],
+[
+"^vérification impossible : dépôts injoignables \\(VM sans accès Internet \\?\\)(.*)$",
+"check impossible: repositories unreachable (VM without Internet access?)$1",
+""
+],
 [
 "^VM du pool hors de la plage de VM Factory \\((\\d+)\\)$",
 "Pool VMs outside the VM Factory range ($1)",
@@ -684,8 +721,8 @@
 ""
 ],
 [
-"^refusé : la VM (\\d+) est hors de la plage réservée à VM Factory \\((.+)\\)$",
-"refused: VM $1 is outside the range reserved for VM Factory ($2)",
+"^refusé : la VM (\\d+) est hors de la plage réservée à VM Factory \\((.+)\\)(?: et n'a pas été adoptée)?$",
+"refused: VM $1 is outside the range reserved for VM Factory ($2) and has not been adopted",
 ""
 ],
 [

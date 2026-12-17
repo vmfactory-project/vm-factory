@@ -13,6 +13,7 @@ package serveur
 // serveur n'envoie plus que des lectures (pve.ErrReadOnly).
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 
@@ -113,6 +114,48 @@ func (s *Server) rangeSet(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	cfg := p.Client.Config()
 	cfg.VMIDMin, cfg.VMIDMax = f.Min, f.Max
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// adoptSet : POST /api/serveurs/adopter {srv, vmid, adopter} — confie (ou rend) une VM du pool hors de la plage à
+// VM Factory. Seul le fichier du serveur change ; la VM doit être dans le pool de ce serveur.
+func (s *Server) adoptSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		VMID   int    `json:"vmid"`
+		On     bool   `json:"adopter"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	cfg := p.Client.Config()
+	if f.On {
+		g, err := p.Client.Guest(f.VMID)
+		if err != nil || g.Pool != cfg.Pool || g.Template == 1 {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("la VM %d n'est pas une VM du pool %s : impossible de l'adopter", f.VMID, cfg.Pool))
+			return
+		}
+	}
+	keep := []int{}
+	for _, id := range cfg.Adopted {
+		if id != f.VMID {
+			keep = append(keep, id)
+		}
+	}
+	if f.On && !cfg.InScope(f.VMID) {
+		keep = append(keep, f.VMID)
+	}
+	cfg.Adopted = keep
 	if _, err := s.storeConfig(p.ID, cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

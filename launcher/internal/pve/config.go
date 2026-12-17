@@ -47,6 +47,22 @@ type Config struct {
 	// ReadOnly : serveur en lecture seule, réglé dans la page (clé lecture_seule). VM Factory y affiche le tableau
 	// de bord et l'audit, mais n'y écrit rien : le client refuse toute requête autre qu'une lecture (client.go).
 	ReadOnly bool
+	// Adopted : VM du pool hors de la plage confiées une à une à VM Factory (bouton « Adopter »), clé vm_adoptees
+	// (« 320,346 »). Elles sont traitées comme celles de la plage.
+	Adopted []int
+}
+
+// InScope : VM confiée à VM Factory (dans la plage, ou adoptée une à une).
+func (c Config) InScope(vmid int) bool {
+	if vmid >= c.VMIDMin && vmid <= c.VMIDMax {
+		return true
+	}
+	for _, id := range c.Adopted {
+		if id == vmid {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadConfig lit un fichier proxmox.toml.
@@ -127,6 +143,23 @@ func (c *Config) set(key, val string, isText bool) error {
 		"token_id": &c.TokenID, "token_secret": &c.TokenSecret, "fingerprint": &c.Fingerprint, "wan_bridge": &c.WANBridge,
 	}
 	num := map[string]*int{"vmid_min": &c.VMIDMin, "vmid_max": &c.VMIDMax}
+	if key == "vm_adoptees" {
+		if !isText {
+			return fmt.Errorf("%s : liste de numéros entre guillemets attendue (ex. \"320,346\")", key)
+		}
+		c.Adopted = nil
+		for _, f := range strings.Split(val, ",") {
+			if f = strings.TrimSpace(f); f == "" {
+				continue
+			}
+			v, err := strconv.Atoi(f)
+			if err != nil || v < 100 {
+				return fmt.Errorf("%s : numéro de VM invalide « %s »", key, f)
+			}
+			c.Adopted = append(c.Adopted, v)
+		}
+		return nil
+	}
 	if key == "lecture_seule" {
 		if isText || (val != "true" && val != "false") {
 			return fmt.Errorf("%s : true ou false attendu (sans guillemets)", key)

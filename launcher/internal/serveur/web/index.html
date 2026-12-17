@@ -108,8 +108,9 @@
   .lv-opt.fixed { cursor:not-allowed; opacity:.8; }
   .lv-opt .ld { font-size:12px; color:var(--sub); margin-top:2px; }
   .lv-opt.root b { color:var(--bad); }
-  .locked > :not(.head) { opacity:.4; pointer-events:none; user-select:none; }
+  .locked > :not(.head):not(.blkbar) { opacity:.4; pointer-events:none; user-select:none; }
   .locked { cursor:not-allowed; }
+  .editing .locked { cursor:move; } /* disposition : un bloc grisé se déplace et se masque comme les autres */
   .lockmsg { font-size:12.5px; color:var(--warn); background:var(--warnbg); border-radius:8px; padding:8px 12px; margin:0 0 12px; }
   button[data-lock] { pointer-events:none; }
   .tabwrap { display:contents; }
@@ -340,7 +341,7 @@
         <div id="majErr" class="err" hidden style="margin:8px 0"></div>
         <div id="majList"></div>
         <p class="small mute" id="majNote" hidden style="margin:10px 0 0">Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas.
-          Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la mise à jour, puis la rééteint. Les instantanés <span class="mono">vmf-avant-maj-…</span>
+          Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés <span class="mono">vmf-avant-maj-…</span>
           restent dans Proxmox (VM &gt; Instantanés) : supprimez-les quand la mise à jour vous convient.</p>
       </section>
       <section class="card" data-block="taches"><div class="head"><h2>Dernières tâches</h2><span class="small mute">historique de Proxmox</span></div><div id="taches"></div></section>
@@ -421,6 +422,11 @@
   </dialog>
 
   <!-- Droits du jeton (2d.9) -->
+  <dialog id="mjDlg" aria-labelledby="mjTitle">
+    <h2 id="mjTitle"></h2>
+    <div id="mjBody" class="small"></div>
+    <div class="row" style="margin-top:16px; justify-content:flex-end; gap:8px"><button class="btn" type="button" id="mjCancel">Annuler</button><button class="btn" type="button" id="mjCheck">Vérifier d'abord</button><button class="btn main" type="button" id="mjGo">Mettre à jour</button></div>
+  </dialog>
   <dialog id="bkDlg" aria-labelledby="bkTitle">
     <h2 id="bkTitle">VM et conteneurs sans sauvegarde planifiée</h2>
     <p class="small mute" style="margin:2px 0 12px">« Sauvegarder maintenant » fait une sauvegarde unique ; pour une sauvegarde régulière, ajoutez la VM à une tâche planifiée dans Proxmox.</p>
@@ -857,7 +863,7 @@ function renderVMs(d) {
       nameCell(v.nom, String(v.vmid)),
       el("div", { class: "c-state" }, stateCell(on ? "Allumée" : "Éteinte", on ? "on" : "", job)),
       el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : (on && !job ? "en attente…" : "—")),
-      el("div", { class: "acts" }, cons, power, del)));
+      el("div", { class: "acts" }, ...(v.adoptee ? [adoptBtn(v, false)] : []), cons, power, del)));
   }
   renderOutside(d);
   // Droits action par action (lus dans la même réponse de Proxmox) : seul ce que le jeton ne peut pas faire est grisé
@@ -1015,7 +1021,8 @@ function majStatus(v) {
   if (!i) { st.append(v.etat === "running" ? "jamais vérifiée" : "jamais vérifiée (éteinte)"); return st; }
   if (i.sans_apt) { st.append(el("span", { class: "warn" }, "pas d'apt-get : non prise en charge")); return st; }
   const n = (i.paquets || []).length;
-  st.append(n ? el("b", {}, n + " mise" + (n > 1 ? "s" : "") + " à jour en attente") : el("span", { class: "good" }, "à jour"));
+  st.append(n ? el("b", {}, n + " mise" + (n > 1 ? "s" : "") + " à jour en attente")
+    : i.avertissement ? el("span", { class: "warn" }, "non vérifiable") : el("span", { class: "good" }, "à jour"));
   if (i.redemarrer) st.append(" · ", el("span", { class: "warn" }, "redémarrage nécessaire"));
   st.append(el("span", { class: "small mute" }, " · vérifié le " + v.verifie_le + (i.systeme ? " · " + i.systeme : "")));
   if (i.avertissement) st.append(el("div", { class: "small warn" }, i.avertissement));
@@ -1037,22 +1044,22 @@ function renderMaj() {
     row.append(majStatus(v));
     const acts = el("div", { class: "acts" });
     const check = el("button", { type: "button", class: "act" }, "Vérifier");
-    check.disabled = !on; if (!on) check.title = "Allumez la VM pour vérifier ses mises à jour";
-    check.addEventListener("click", () => majAction(v.vmid, "verifier"));
     const snap = el("input", { type: "checkbox" }); snap.checked = true;
     const power = el("input", { type: "checkbox" });
+    check.disabled = !on; if (!on) check.title = "Cochez « l'allumer » pour vérifier une VM éteinte";
+    check.addEventListener("click", () => majAction(v.vmid, "verifier", { allumer: !on && power.checked }, row));
     const go = el("button", { type: "button", class: "act" }, "Mettre à jour");
     if (v.info && v.info.sans_apt) { go.disabled = true; check.disabled = true; }
-    go.addEventListener("click", () => majAction(v.vmid, "mettre-a-jour", { instantane: snap.checked, allumer: power.checked }));
+    go.addEventListener("click", () => askUpgrade(v, snap.checked, !on && power.checked, row));
     acts.append(check, el("label", { class: "check", title: "Instantané de la VM juste avant la mise à jour, pour revenir en arrière" }, snap, "instantané"));
-    if (!on) acts.append(el("label", { class: "check", title: "Démarre la VM, la met à jour, puis la rééteint" }, power, "l'allumer"));
+    if (!on) acts.append(el("label", { class: "check", title: "Démarre la VM le temps de la vérification ou de la mise à jour, puis la rééteint" }, power, "l'allumer"));
     acts.append(go);
     if (on && v.info && v.info.redemarrer) {
       const rb = el("button", { type: "button", class: "act" }, "Redémarrer");
       rb.addEventListener("click", () => majAction(v.vmid, "redemarrer"));
       acts.append(rb);
     }
-    if (!on) { go.disabled = true; power.addEventListener("change", () => { go.disabled = !power.checked || (v.info && v.info.sans_apt); }); }
+    if (!on) { go.disabled = true; power.addEventListener("change", () => { go.disabled = check.disabled = !power.checked || !!(v.info && v.info.sans_apt); }); }
     row.append(acts);
     if (v.info && (v.info.paquets || []).length) row.append(el("details", {}, el("summary", {}, "Paquets en attente"), el("pre", {}, v.info.paquets.join("\n"))));
     if (v.info && v.info.journal) row.append(el("details", {}, el("summary", {}, "Journal de la dernière mise à jour"), el("pre", {}, v.info.journal)));
@@ -1061,11 +1068,32 @@ function renderMaj() {
   }
   renderMajJobs(majData.travaux || []);
 }
-async function majAction(vmid, action, extra) {
+// Boutons de la ligne grisés dès le clic : un second clic avant le lancement ne relance rien.
+async function majAction(vmid, action, extra, row) {
   $("majErr").hidden = true;
+  const btns = row ? [...row.querySelectorAll("button")].filter((b) => !b.disabled) : [];
+  for (const b of btns) b.disabled = true;
   try { await api("/api/maj/action", Object.assign({ srv: current.id, vmid, action }, extra || {})); majRunning.add(vmid); refresh(); }
-  catch (e) { $("majErr").hidden = false; $("majErr").textContent = e.message; }
+  catch (e) { for (const b of btns) b.disabled = false; $("majErr").hidden = false; $("majErr").textContent = e.message; }
 }
+// Avant d'installer : ce qui sera fait (nombre de paquets connus, ou liste inconnue), instantané, allumage.
+function askUpgrade(v, snap, power, row) {
+  const i = v.info, n = i && !i.sans_apt ? (i.paquets || []).length : 0;
+  const known = i && !i.avertissement && v.verifie_le;
+  $("mjTitle").textContent = "Mettre à jour « " + v.nom + " » ?";
+  const lines = [known ? (n ? n + " mise(s) à jour à installer (liste vérifiée le " + v.verifie_le + ")." : "Aucune mise à jour connue (vérifiée le " + v.verifie_le + ") : la liste a peut-être changé depuis.")
+    : "Liste des mises à jour inconnue : cette VM n'a pas été vérifiée, ou ses dépôts étaient injoignables. Vérifiez d'abord pour savoir ce qui sera installé.",
+    snap ? "Un instantané sera pris juste avant, pour pouvoir revenir en arrière." : "Pas d'instantané : impossible de revenir en arrière depuis VM Factory.",
+    ...(power ? ["La VM est éteinte : elle sera allumée le temps de la mise à jour, puis rééteinte."] : [])];
+  const body = [...lines.map((t) => el("p", { style: "margin:6px 0" }, t))];
+  if (known && n) body.push(el("details", {}, el("summary", {}, "Paquets"), el("pre", {}, i.paquets.join("\n"))));
+  $("mjBody").replaceChildren(...body);
+  $("mjCheck").hidden = !!known;
+  $("mjGo").onclick = () => { $("mjDlg").close(); majAction(v.vmid, "mettre-a-jour", { instantane: snap, allumer: power }, row); };
+  $("mjCheck").onclick = () => { $("mjDlg").close(); majAction(v.vmid, "verifier", { allumer: power }, row); };
+  $("mjDlg").showModal();
+}
+$("mjCancel").addEventListener("click", () => $("mjDlg").close());
 // État des opérations sur la ligne de la VM ; quand l'une se termine, la liste est relue (nouvel état connu).
 const majRunning = new Set();
 function renderMajJobs(jobs) {
@@ -1432,9 +1460,19 @@ function renderOutside(d) {
   $("outBox").hidden = !out.length;
   $("outN").textContent = "VM du pool hors de la plage de VM Factory (" + out.length + ")";
   $("outList").replaceChildren(...out.map((v) => el("div", { class: "orow" }, el("span", { class: "mono" }, String(v.vmid)),
-    el("span", { class: "nm" }, v.nom), stateCell(v.etat === "running" ? "Allumée" : "Éteinte", v.etat === "running" ? "on" : "", null))));
+    el("span", { class: "nm" }, v.nom), stateCell(v.etat === "running" ? "Allumée" : "Éteinte", v.etat === "running" ? "on" : "", null), adoptBtn(v, true))));
   const [a, b] = (d.serveur.plage || "").split("–");
   if (!$("plMin").dataset.edit) { $("plMin").value = a || ""; $("plMax").value = b || ""; }
+}
+// Adopter (confier une VM hors de la plage à VM Factory, comme en mode local) ou la rendre.
+function adoptBtn(v, on) {
+  const b = el("button", { type: "button", class: "act", title: on ? "Confier cette VM à VM Factory sans changer la plage" : "Ne plus confier cette VM à VM Factory (elle reste dans Proxmox)" }, on ? "Adopter" : "Rendre");
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("/api/serveurs/adopter", { srv: current.id, vmid: v.vmid, adopter: on }); refresh(); }
+    catch (e) { b.disabled = false; notice = { text: v.nom + " : " + e.message, until: Date.now() + 15000 }; refresh(); }
+  });
+  return b;
 }
 for (const id of ["plMin", "plMax"]) $(id).addEventListener("input", () => { $("plMin").dataset.edit = "1"; });
 $("plSave").addEventListener("click", async () => {

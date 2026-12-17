@@ -104,8 +104,8 @@ func (c *Client) Template(vmid int) (Guest, error) {
 
 // owned : garde-fou. VM Factory n'agit QUE sur ses propres VM : dans le pool ET dans la plage de numéros réservée.
 func (c *Client) owned(vmid int) (Guest, error) {
-	if vmid < c.cfg.VMIDMin || vmid > c.cfg.VMIDMax {
-		return Guest{}, fmt.Errorf("refusé : la VM %d est hors de la plage réservée à VM Factory (%d-%d)", vmid, c.cfg.VMIDMin, c.cfg.VMIDMax)
+	if !c.cfg.InScope(vmid) {
+		return Guest{}, fmt.Errorf("refusé : la VM %d est hors de la plage réservée à VM Factory (%d-%d) et n'a pas été adoptée", vmid, c.cfg.VMIDMin, c.cfg.VMIDMax)
 	}
 	g, err := c.Guest(vmid)
 	if err != nil {
@@ -270,14 +270,37 @@ func (c *Client) Destroy(vmid int) error {
 			return err
 		}
 	}
+	// Le CD de configuration n'est encore sur le stockage que si la création s'est arrêtée avant de l'éjecter (il
+	// est alors dans le lecteur). Sinon rien à supprimer : une VM qui ne vient pas de VM Factory (adoptée, ou
+	// entrée dans la plage) n'en a pas, et le jeton peut ne pas avoir le droit d'y toucher (Datastore.Allocate).
+	withCD := c.hasOwnCD(vmid)
 	if err := c.do(http.MethodDelete, c.qemu(vmid),
 		url.Values{"purge": {"1"}, "destroy-unreferenced-disks": {"1"}}, shortTimeout); err != nil {
 		return err
+	}
+	if !withCD {
+		return nil
 	}
 	if err := c.DeleteISO(ISOName(vmid)); err != nil {
 		return fmt.Errorf("VM %d supprimée, mais son CD de configuration est resté sur le stockage : %w", vmid, err)
 	}
 	return nil
+}
+
+// hasOwnCD : le CD de configuration de VM Factory est-il encore dans un lecteur de la VM ? (configuration illisible :
+// on suppose que oui, pour ne pas laisser de trace sur le stockage)
+func (c *Client) hasOwnCD(vmid int) bool {
+	data, err := c.call(http.MethodGet, c.qemu(vmid)+"/config", nil)
+	var cfg map[string]interface{}
+	if err != nil || json.Unmarshal(data, &cfg) != nil {
+		return true
+	}
+	for _, v := range cfg {
+		if s, ok := v.(string); ok && strings.Contains(s, ISOName(vmid)) {
+			return true
+		}
+	}
+	return false
 }
 
 // AgentIPv4 : adresses IPv4 de la VM, données par l'agent invité QEMU (vide tant qu'il ne répond pas).

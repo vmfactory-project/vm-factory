@@ -36,15 +36,21 @@ func (c Config) MajConfig() (Config, bool) {
 const (
 	checkScript = `# VMF-VERIFIER
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+# apt-get update rend 0 même quand aucun dépôt n'est joignable (VM sans Internet) : on lit ses avertissements
+VMF_DEPOTS='^(W|E): (Failed to fetch|Some index files failed|Unable to fetch)|Temporary failure resolving|Could not resolve|Could not connect|Network is unreachable|No route to host|Connection timed out'
 command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
-apt-get update -q >/dev/null 2>&1 || echo VMF-ECHEC-UPDATE
+out=$(apt-get update -q 2>&1) && ! printf '%s\n' "$out" | grep -qE "$VMF_DEPOTS" || echo VMF-ECHEC-UPDATE
 apt-get -s -o Debug::NoLocking=1 --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst /{print "VMF-PAQUET " $2}'
 [ -f /var/run/reboot-required ] && echo VMF-REDEMARRER
 exit 0`
 	upgradeScript = `# VMF-METTRE-A-JOUR
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+# apt-get update rend 0 même quand aucun dépôt n'est joignable (VM sans Internet) : on lit ses avertissements
+VMF_DEPOTS='^(W|E): (Failed to fetch|Some index files failed|Unable to fetch)|Temporary failure resolving|Could not resolve|Could not connect|Network is unreachable|No route to host|Connection timed out'
 command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
-apt-get -q -o DPkg::Lock::Timeout=300 update || exit 10
+out=$(apt-get -q -o DPkg::Lock::Timeout=300 update 2>&1); rc=$?
+printf '%s\n' "$out"
+[ $rc -eq 0 ] && ! printf '%s\n' "$out" | grep -qE "$VMF_DEPOTS" || exit 10
 apt-get -y -q -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --with-new-pkgs upgrade
 rc=$?
 [ -f /var/run/reboot-required ] && echo VMF-REDEMARRER
@@ -215,7 +221,7 @@ func (c *Client) Upgrade(vmid int, snapshot string, step func(string)) (UpdateIn
 		return info, fmt.Errorf("pas d'apt-get dans cette VM : mise à jour impossible par VM Factory")
 	}
 	if code == 10 {
-		return info, fmt.Errorf("apt-get update en échec (dépôts injoignables ?) : rien n'a été installé")
+		return info, fmt.Errorf("dépôts injoignables (VM sans accès Internet ?) : rien n'a été installé")
 	}
 	if code != 0 {
 		return info, fmt.Errorf("apt-get upgrade en échec (code %d) : voir le journal", code)
@@ -277,7 +283,7 @@ func parseMarkers(out string, info *UpdateInfo) {
 		case l == "VMF-SANS-APT":
 			info.NoApt = true
 		case l == "VMF-ECHEC-UPDATE":
-			info.Warning = "apt-get update a échoué : la liste peut être incomplète (dépôts injoignables ?)"
+			info.Warning = "dépôts injoignables (VM sans accès Internet ?) : la liste des mises à jour n'a pas pu être relue"
 		}
 	}
 }

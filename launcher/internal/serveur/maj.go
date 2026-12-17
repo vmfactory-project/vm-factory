@@ -94,7 +94,7 @@ func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, _ string) {
 	busy := s.Jobs.Busy(p.ID)
 	vms := []majVM{}
 	for _, g := range guests {
-		if g.Pool != cfg.Pool || g.Template == 1 || g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax || !p.Client.OnNode(g) {
+		if g.Pool != cfg.Pool || g.Template == 1 || !cfg.InScope(g.VMID) || !p.Client.OnNode(g) {
 			continue
 		}
 		v := majVM{VMID: g.VMID, Name: g.Name, Status: g.Status, Busy: busy[g.VMID]}
@@ -160,14 +160,40 @@ func (s *Server) updatesAction(w http.ResponseWriter, r *http.Request, account s
 	var job *Job
 	switch f.Action {
 	case "verifier":
+		if status != "running" && !f.PowerOn {
+			writeErr(w, http.StatusBadRequest, "VM éteinte : cochez « l'allumer » pour la vérifier")
+			return
+		}
 		job, err = s.Jobs.runSteps(p.ID, account, "verifier", g.Name, f.VMID, func(step func(string)) (string, error) {
+			started := false
+			if status != "running" { // allumée le temps de la vérification, puis rééteinte
+				step("démarrage de la VM")
+				if err := main.Start(f.VMID); err != nil {
+					return "", err
+				}
+				started = true
+				step("attente de l'agent invité")
+				if err := s.waitAgent(mc, f.VMID); err != nil {
+					return "", err
+				}
+			}
 			step("recherche des mises à jour (apt-get update)")
 			info, err := mc.CheckUpdates(f.VMID)
+			if started {
+				step("arrêt de la VM (rallumée pour la vérification)")
+				if e := main.Stop(f.VMID); err == nil {
+					err = e
+				}
+			}
 			if err != nil {
 				return "", err
 			}
 			cache.set(p.ID, info)
-			return describe(info, "à jour"), nil
+			msg := describe(info, "à jour")
+			if started {
+				msg += " ; VM rééteinte"
+			}
+			return msg, nil
 		})
 	case "mettre-a-jour":
 		if status != "running" && !f.PowerOn {
@@ -271,6 +297,9 @@ func describe(i pve.UpdateInfo, none string) string {
 		return "pas d'apt-get dans cette VM (pfSense, Windows…) : non prise en charge"
 	}
 	msg := none
+	if i.Warning != "" && len(i.Packages) == 0 { // dépôts injoignables : rien ne dit qu'elle est à jour
+		msg = "vérification impossible : dépôts injoignables (VM sans accès Internet ?)"
+	}
 	if n := len(i.Packages); n > 0 {
 		msg = fmt.Sprintf("%d mise(s) à jour en attente", n)
 	}

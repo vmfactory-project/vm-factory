@@ -422,3 +422,18 @@ func TestComputeRights(t *testing.T) {
 		t.Error("droit propagé non appliqué à un enfant")
 	}
 }
+
+// vm_adoptees : lu, réécrit, et pris en compte par InScope.
+func TestAdoptedConfig(t *testing.T) {
+	var c Config
+	if err := c.set("vm_adoptees", "320, 346", true); err != nil || len(c.Adopted) != 2 {
+		t.Fatalf("lecture : %v %v", err, c.Adopted)
+	}
+	c.VMIDMin, c.VMIDMax = 1600, 1699
+	if !c.InScope(346) || !c.InScope(1600) || c.InScope(347) {
+		t.Fatalf("InScope : %v", c.Adopted)
+	}
+	if err := c.set("vm_adoptees", "abc", true); err == nil {
+		t.Fatal("numéro invalide accepté")
+	}
+}
