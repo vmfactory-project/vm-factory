@@ -437,3 +437,17 @@ func TestAdoptedConfig(t *testing.T) {
 		t.Fatal("numéro invalide accepté")
 	}
 }
+
+// Les scripts lancés par l'agent invité ne contiennent que de l'ASCII : des accents ont bloqué le canal entre
+// Proxmox VE 9.2 et l'agent (17/12).
+func TestAgentScriptsASCII(t *testing.T) {
+	for name, sc := range map[string]string{"vérification": checkScript, "mise à jour": upgradeScript,
+		"lancement": startUpgradeScript("vmf-maj-1"), "état": statusScript} {
+		for i, r := range sc {
+			if r > 127 {
+				t.Errorf("script %s : caractère non ASCII %q à la position %d", name, r, i)
+				break
+			}
+		}
+	}
+}

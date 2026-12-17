@@ -31,12 +31,15 @@ func (c Config) MajConfig() (Config, bool) {
 }
 
 // Commandes lancées dans la VM. Les lignes « VMF-… » sont lues par VM Factory ; le reste est le journal d'apt.
+// ASCII SEULEMENT dans ces scripts (test TestAgentScriptsASCII) : un caractère accentué dans une commande de
+// l'agent invité a bloqué le canal entre Proxmox VE 9.2 et l'agent (17/12 : « got timeout », puis agent perdu
+// jusqu'au redémarrage de la VM).
 // --with-new-pkgs : comme « apt upgrade », installe aussi un nouveau noyau, sans jamais rien désinstaller.
 // DPkg::Lock::Timeout : attend (5 min au plus) qu'une autre installation en cours dans la VM se termine.
 const (
 	checkScript = `# VMF-VERIFIER
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
-# apt-get update rend 0 même quand aucun dépôt n'est joignable (VM sans Internet) : on lit ses avertissements
+# apt-get update returns 0 even when no repository answers: its warnings are read instead
 VMF_DEPOTS='^(W|E): (Failed to fetch|Some index files failed|Unable to fetch)|Temporary failure resolving|Could not resolve|Could not connect|Network is unreachable|No route to host|Connection timed out'
 command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
 out=$(apt-get update -q 2>&1) && ! printf '%s\n' "$out" | grep -qE "$VMF_DEPOTS" || echo VMF-ECHEC-UPDATE
@@ -45,7 +48,7 @@ apt-get -s -o Debug::NoLocking=1 --with-new-pkgs upgrade 2>/dev/null | awk '/^In
 exit 0`
 	upgradeScript = `# VMF-METTRE-A-JOUR
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
-# apt-get update rend 0 même quand aucun dépôt n'est joignable (VM sans Internet) : on lit ses avertissements
+# apt-get update returns 0 even when no repository answers: its warnings are read instead
 VMF_DEPOTS='^(W|E): (Failed to fetch|Some index files failed|Unable to fetch)|Temporary failure resolving|Could not resolve|Could not connect|Network is unreachable|No route to host|Connection timed out'
 command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
 out=$(apt-get -q -o DPkg::Lock::Timeout=300 update 2>&1); rc=$?

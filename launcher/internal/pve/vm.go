@@ -1,6 +1,7 @@
 package pve
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -371,13 +372,16 @@ func (c *Client) AgentWriteFile(vmid int, path string, content []byte) error {
 	if _, err := c.owned(vmid); err != nil {
 		return err
 	}
-	if len(content) > 61440 {
+	if base64.StdEncoding.EncodedLen(len(content)) > 61440 {
 		return fmt.Errorf("fichier %s trop gros pour l'agent invité (%d octets, 61440 au plus)", path, len(content))
 	}
 	if err := c.agentReady(vmid); err != nil {
 		return err
 	}
-	_, err := c.call(http.MethodPost, c.qemu(vmid)+"/agent/file-write", url.Values{"file": {path}, "content": {string(content)}})
+	// Contenu encodé en base64 par VM Factory (encode=0) : seuls des caractères ASCII passent par le canal de
+	// l'agent, même si le fichier contient des accents (l'agent lab-init.sh en contient).
+	_, err := c.call(http.MethodPost, c.qemu(vmid)+"/agent/file-write", url.Values{"file": {path},
+		"content": {base64.StdEncoding.EncodeToString(content)}, "encode": {"0"}})
 	return err
 }
 

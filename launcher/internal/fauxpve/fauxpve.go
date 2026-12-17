@@ -6,6 +6,7 @@
 package fauxpve
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -436,7 +437,16 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		if v.files == nil {
 			v.files = map[string]string{}
 		}
-		v.files[r.PostForm.Get("file")] = r.PostForm.Get("content")
+		content := r.PostForm.Get("content")
+		if r.PostForm.Get("encode") == "0" { // contenu déjà en base64 (comme l'attend l'agent invité)
+			raw, err := base64.StdEncoding.DecodeString(content)
+			if err != nil {
+				fail(w, 400, "content: invalid base64")
+				return
+			}
+			content = string(raw)
+		}
+		v.files[r.PostForm.Get("file")] = content
 		reply(w, nil)
 	case what == "agent/file-read":
 		if v.Status != "running" || now.Sub(v.booted) < f.AgentIP {
