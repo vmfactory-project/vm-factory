@@ -242,7 +242,7 @@ func (s *Server) adminPrepare(w http.ResponseWriter, r *http.Request, _ string) 
 	id, secret, err := sess.c.Prepare(pve.PrepareOptions{Level: f.Level, Pool: cfg.Pool, VMStorage: cfg.VMStorage,
 		ISOStorage: cfg.ISOStorage, NewToken: !reuse, User: user})
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, "préparation du Proxmox : "+err.Error())
+		writeErr(w, http.StatusBadGateway, "préparation du Proxmox : "+notAdmin(err))
 		return
 	}
 	if reuse {
@@ -296,7 +296,7 @@ func (s *Server) rightsChange(w http.ResponseWriter, r *http.Request, _ string) 
 	}
 	if _, _, err := c.Prepare(pve.PrepareOptions{Level: f.Level, Pool: cfg.Pool, VMStorage: cfg.VMStorage,
 		ISOStorage: cfg.ISOStorage, User: user}); err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
+		writeErr(w, http.StatusBadGateway, notAdmin(err))
 		return
 	}
 	// Les droits sont désormais ceux du jeton unique : les anciens jetons à part (audit 2d, mise à jour 2d.4) ne
@@ -309,4 +309,16 @@ func (s *Server) rightsChange(w http.ResponseWriter, r *http.Request, _ string) 
 	rights := s.rights(p, true)
 	s.renewAudit(p) // nouveaux droits : nouvel audit
 	writeJSON(w, rights)
+}
+
+// notAdmin : refus (403) pendant la préparation : le compte donné n'administre pas Proxmox. Message clair, avec la
+// solution pour un Proxmox dont on n'est pas administrateur.
+func notAdmin(err error) string {
+	var ae *pve.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusForbidden {
+		return "ce compte n'est pas administrateur de ce Proxmox : la méthode automatique crée un compte, des rôles et un jeton, " +
+			"ce qu'il n'a pas le droit de faire ; la préparation s'est arrêtée au premier refus. Sur un Proxmox que vous n'administrez pas, utilisez " +
+			"« Faire manuellement » avec un jeton créé dans votre propre compte (" + err.Error() + ")"
+	}
+	return err.Error()
 }

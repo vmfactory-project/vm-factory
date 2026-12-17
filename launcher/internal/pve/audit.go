@@ -36,6 +36,9 @@ type Check struct {
 	VMs     []AuditVM  `json:"vms,omitempty"`       // VM sans sauvegarde (action « Sauvegarder maintenant »)
 	Stores  []string   `json:"stockages,omitempty"` // stockages qui acceptent des sauvegardes
 	Updates []AptEntry `json:"-"`
+	// Refused : Proxmox a refusé la lecture (droit manquant) ou n'a rien montré à ce compte. Une telle case est
+	// retirée de l'audit réduit d'un compte limité (Readable).
+	Refused bool `json:"-"`
 }
 
 // AuditVM : une VM ou un conteneur sans sauvegarde planifiée.
@@ -73,7 +76,7 @@ func (r Report) Readable() Report {
 	out := r
 	out.Partial, out.Critical, out.Checks = true, false, []Check{}
 	for _, c := range r.Checks {
-		if c.Level == LevelUnknown && refused(c) {
+		if c.Level == LevelUnknown && c.Refused {
 			continue
 		}
 		if c.Level == LevelCritical {
@@ -82,15 +85,6 @@ func (r Report) Readable() Report {
 		out.Checks = append(out.Checks, c)
 	}
 	return out
-}
-
-func refused(c Check) bool {
-	for _, d := range c.Details {
-		if strings.Contains(d, "403") {
-			return true
-		}
-	}
-	return false
 }
 
 // failedAll : toutes les cases sont « inconnu ».
@@ -118,10 +112,12 @@ func (c *Client) get(path string, params url.Values, v interface{}) error {
 // unknown : case en niveau « inconnu » avec une explication claire.
 func unknown(id, title, where string, err error) Check {
 	msg := err.Error()
-	if strings.Contains(msg, "403") {
+	refused := false
+	if ae, ok := err.(*APIError); ok && ae.Status == 403 || strings.Contains(msg, "403") {
 		msg = "lecture refusée par Proxmox (droit manquant au compte d'audit) : " + msg
+		refused = true
 	}
-	return Check{ID: id, Title: title, Level: LevelUnknown, Summary: "Lecture impossible", Details: []string{msg}, Where: where}
+	return Check{ID: id, Title: title, Level: LevelUnknown, Summary: "Lecture impossible", Details: []string{msg}, Where: where, Refused: refused}
 }
 
 // isPVEPackage : paquet de Proxmox lui-même (mise à jour importante).
@@ -165,7 +161,8 @@ func (c *Client) Audit(now time.Time) Report {
 					v.Summary = fmt.Sprintf("Proxmox VE %s : version %s disponible", ver.Version, u.Version)
 				}
 			}
-			if updErr != nil {
+			if updErr != nil { // version lue, mais impossible de savoir si une plus récente existe : pas « Bon »
+				v.Level = LevelUnknown
 				v.Details = append(v.Details, "Version disponible inconnue (liste des mises à jour illisible).")
 			}
 		}
@@ -371,6 +368,12 @@ func (c *Client) Audit(now time.Time) Report {
 		}
 		if err := c.get("/access/users", url.Values{"full": {"1"}}, &users); err != nil {
 			put(unknown(ch.ID, ch.Title, ch.Where, err))
+			return
+		}
+		if len(users) == 0 { // même pas son propre compte : la liste n'est pas visible avec ces droits
+			ch.Level, ch.Summary, ch.Refused = LevelUnknown, "Lecture impossible", true
+			ch.Details = []string{"Aucun compte visible avec les droits de ce jeton (User.Modify ou Sys.Audit nécessaire) : la liste ne peut pas être vérifiée."}
+			put(ch)
 			return
 		}
 		enabled, noExpiry, expired := 0, 0, 0

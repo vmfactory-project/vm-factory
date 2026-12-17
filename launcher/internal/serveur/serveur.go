@@ -376,13 +376,14 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	c := p.Client
 	var (
-		wg     sync.WaitGroup
-		mu     sync.Mutex
-		errs   []string
-		node   *pve.NodeStatus
-		stor   *pve.StorageStatus
-		guests []pve.Guest
-		tasks  []pve.Task
+		wg          sync.WaitGroup
+		mu          sync.Mutex
+		errs        []string
+		node        *pve.NodeStatus
+		stor        *pve.StorageStatus
+		nodeRefused bool
+		guests      []pve.Guest
+		tasks       []pve.Task
 	)
 	fail := func(what string, err error) {
 		mu.Lock()
@@ -393,7 +394,14 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	go func() {
 		defer wg.Done()
 		if v, err := c.NodeStatus(); err != nil {
-			fail("état du nœud", err)
+			var ae *pve.APIError
+			if errors.As(err, &ae) && ae.Status == http.StatusForbidden {
+				mu.Lock()
+				nodeRefused = true // compte limité (sans Sys.Audit) : normal, les jauges l'indiquent sans bandeau d'erreur
+				mu.Unlock()
+			} else {
+				fail("état du nœud", err)
+			}
 		} else {
 			node = &v
 		}
@@ -454,18 +462,19 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 			"plage": fmt.Sprintf("%d–%d", cfg.VMIDMin, cfg.VMIDMax), "url": cfg.URL, "pont": cfg.WANBridge,
 			"stockage_vm": cfg.VMStorage, "stockage_iso": cfg.ISOStorage, "compte_modele": cfg.ModelUser, "vmid_max": cfg.VMIDMax,
 			"compte": strings.SplitN(cfg.TokenID, "!", 2)[0], "lecture_seule": cfg.ReadOnly},
-		"noeud":     node,
-		"joignable": reach,
-		"version":   version,
-		"stockage":  stor,
-		"vms":       vms,
-		"modeles":   models,
-		"taches":    tasks,
-		"erreurs":   errs,
-		"travaux":   s.Jobs.Snapshot(p.ID),
-		"audit":     s.auditSummary(p),
-		"droits":    s.rights(p, false),
-		"lu_a":      time.Now().Format("15:04:05"),
+		"noeud":        node,
+		"noeud_refuse": nodeRefused,
+		"joignable":    reach,
+		"version":      version,
+		"stockage":     stor,
+		"vms":          vms,
+		"modeles":      models,
+		"taches":       tasks,
+		"erreurs":      errs,
+		"travaux":      s.Jobs.Snapshot(p.ID),
+		"audit":        s.auditSummary(p),
+		"droits":       s.rights(p, false),
+		"lu_a":         time.Now().Format("15:04:05"),
 	})
 }
 

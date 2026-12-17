@@ -435,9 +435,17 @@
 "Lecture seule :": "Read only:",
 "L'adresse que le serveur VM Factory (le conteneur) joint lui-même, en général l'adresse locale du nœud : https://192.0.2.10:8006. Pas une adresse Tailscale ou VPN de ce PC : le conteneur ne la joint pas. Le port 8006 est ajouté s'il manque.": "The address the VM Factory server (the container) reaches by itself, usually the node's local address: https://192.0.2.10:8006. Not a Tailscale or VPN address of this PC: the container cannot reach it. Port 8006 is added if missing.",
 "Aide sur l'adresse": "Help about the address",
-"Audit réduit : ce jeton ne peut pas lire tout le serveur (Sys.Audit). Seules les cases qu'il peut lire sont affichées.": "Reduced audit: this token cannot read the whole server (Sys.Audit). Only the checks it can read are shown."
+"Audit réduit : ce jeton ne peut pas lire tout le serveur (Sys.Audit). Seules les cases qu'il peut lire sont affichées.": "Reduced audit: this token cannot read the whole server (Sys.Audit). Only the checks it can read are shown.",
+"non lisible avec les droits de ce jeton (Sys.Audit)": "not readable with this token's rights (Sys.Audit)",
+"Aucun compte visible avec les droits de ce jeton (User.Modify ou Sys.Audit nécessaire) : la liste ne peut pas être vérifiée.": "No account visible with this token's rights (User.Modify or Sys.Audit needed): the list cannot be checked.",
+"Ce jeton appartient à votre propre compte Proxmox, pas à un compte de VM Factory : VM Factory ne peut pas changer ses droits. Ils se règlent dans Proxmox, par l'administrateur de ce serveur (Centre de données > Permissions).": "This token belongs to your own Proxmox account, not to a VM Factory account: VM Factory cannot change its rights. They are set in Proxmox, by this server's administrator (Datacenter > Permissions)."
 },
 "patterns": [
+[
+"^(préparation du Proxmox : )?ce compte n'est pas administrateur de ce Proxmox : la méthode automatique crée un compte, des rôles et un jeton, ce qu'il n'a pas le droit de faire ; la préparation s'est arrêtée au premier refus\\. Sur un Proxmox que vous n'administrez pas, utilisez « Faire manuellement » avec un jeton créé dans votre propre compte \\((.+)\\)$",
+"this account is not an administrator of this Proxmox: the automatic method creates an account, roles and a token, which it is not allowed to do; the preparation stopped at the first refusal. On a Proxmox you do not administer, use “Do it manually” with a token created in your own account ($2)",
+""
+],
 [
 "^Proxmox injoignable \\((.+?)\\) : (.+)$",
 "Proxmox unreachable ($1): $2",

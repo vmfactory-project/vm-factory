@@ -414,7 +414,7 @@
   <dialog id="rightsDlg" aria-labelledby="rgTitle">
     <div class="form" style="grid-template-columns:1fr 1fr">
       <div class="full"><h2 id="rgTitle">Droits de VM Factory sur <span id="rgSrv"></span></h2>
-        <p class="small mute" style="margin:2px 0 8px">Niveau actuel : <b id="rgNow"></b>. Cochez le niveau le plus haut que vous accordez : les niveaux inférieurs sont compris.
+        <p class="small mute" id="rgHelp" style="margin:2px 0 8px">Niveau actuel : <b id="rgNow"></b>. Cochez le niveau le plus haut que vous accordez : les niveaux inférieurs sont compris.
           Le jeton reste le même : seuls ses droits changent.</p>
         <p class="small mute" style="margin:0 0 8px">Compte Proxmox de ce serveur : <span class="mono" id="rgUser"></span><span id="rgClu"></span></p>
         <div class="levels" id="rgLevels"></div></div>
@@ -430,6 +430,7 @@
         <div class="cmd"><code>bash /root/preparer-vmfactory.sh --niveau=<span class="m-lvl">vmfactory</span> --appliquer</code><button type="button" class="act">Copier</button></div>
         <p class="small mute" style="margin:6px 0 0">Puis cliquez sur « Relire les droits ». Si votre stockage n'est pas local-lvm, ajoutez <span class="mono">--stockage-vm=nom</span>.</p>
       </div>
+      <p class="lockmsg full" id="rgExt" hidden>Ce jeton appartient à votre propre compte Proxmox, pas à un compte de VM Factory : VM Factory ne peut pas changer ses droits. Ils se règlent dans Proxmox, par l'administrateur de ce serveur (Centre de données > Permissions).</p>
       <div id="rgErr" class="err full" hidden></div>
       <div class="row full"><button class="btn sm" type="button" id="rgMode">Faire manuellement</button>
         <span style="flex:1"></span><button class="btn" type="button" id="rgCancel">Fermer</button><button class="btn main" type="button" id="rgApply">Appliquer</button></div>
@@ -740,10 +741,11 @@ async function refresh() {
   const n = d.noeud;
   $("gCpu").textContent = n ? Math.round(n.cpu * 100) + " %" : "—";
   $("bCpu").style.width = n ? Math.round(n.cpu * 100) + "%" : "0";
-  $("sCpu").textContent = n ? n.cpus + " processeurs · charge " + n.load1 : "";
+  const hid = d.noeud_refuse ? "non lisible avec les droits de ce jeton (Sys.Audit)" : "";
+  $("sCpu").textContent = n ? n.cpus + " processeurs · charge " + n.load1 : hid;
   $("gMem").textContent = n ? gib(n.memUsed) + " / " + gib(n.memTotal) : "—";
   $("bMem").style.width = n ? pct(n.memUsed, n.memTotal) + "%" : "0";
-  $("sMem").textContent = n ? gib(n.memTotal - n.memUsed) + " libres pour de nouvelles VM" : "";
+  $("sMem").textContent = n ? gib(n.memTotal - n.memUsed) + " libres pour de nouvelles VM" : hid;
   const s = d.stockage;
   $("gSto").textContent = s ? gib(s.used) + " / " + gib(s.total) : "—";
   $("bSto").style.width = s ? pct(s.used, s.total) + "%" : "0";
@@ -1424,6 +1426,11 @@ $("rightsBtn").addEventListener("click", () => {
   setLvlCmd($("rightsDlg"), rgPicker.get());
   for (const id of ["rgPw", "rgCode"]) $(id).value = "";
   rgManual = false; rgShowMode(); showErr("rgErr");
+  // Compte qui n'est pas celui de VM Factory (jeton personnel) : rien à régler ici, seulement l'explication
+  const ext = !vmfAccount();
+  $("rgExt").hidden = !ext;
+  for (const id of ["rgHelp", "rgLevels", "rgAuto", "rgManual", "rgMode", "rgApply"]) if (ext) $(id).hidden = true;
+  if (!ext) { $("rgHelp").hidden = false; $("rgLevels").hidden = false; $("rgMode").hidden = false; $("rgApply").hidden = false; }
   $("rightsDlg").showModal();
 });
 function rgShowMode() {

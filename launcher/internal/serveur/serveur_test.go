@@ -613,6 +613,11 @@ func TestAudit(t *testing.T) {
 		strings.Contains(w.Body.String(), "Lecture impossible") {
 		t.Fatalf("audit sans droit de lecture : %s", w.Body.String())
 	}
+	// Tableau de bord du même compte : l'état du nœud refusé (403) n'est pas une erreur, les jauges l'indiquent
+	if w := req("GET", "/api/tableau?srv=demo", ""); !strings.Contains(w.Body.String(), `"noeud_refuse":true`) ||
+		strings.Contains(w.Body.String(), "état du nœud") {
+		t.Fatalf("tableau sans Sys.Audit : %s", w.Body.String())
+	}
 
 	// Niveau « audit » : le jeton du serveur suffit (plus de jeton à part depuis 2d.9)
 	fake.SetLevel("audit")
