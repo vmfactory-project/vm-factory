@@ -29,10 +29,11 @@ type VM struct {
 	cdrom    string
 	changed  time.Time // dernier changement d'état, et état d'avant (retard de /cluster/resources)
 	previous string
-	pending  []string  // paquets à mettre à jour (simulés)
-	reboot   bool      // redémarrage demandé après une mise à jour du noyau
-	snaps    []string  // instantanés
-	majStart time.Time // mise à jour détachée en cours (2g.10) : début ; zéro = aucune
+	pending  []string          // paquets à mettre à jour (simulés)
+	reboot   bool              // redémarrage demandé après une mise à jour du noyau
+	snaps    []string          // instantanés
+	majStart time.Time         // mise à jour détachée en cours (2g.10) : début ; zéro = aucune
+	files    map[string]string // fichiers écrits par l'agent invité (agent/file-write)
 }
 
 // exec : une commande lancée par l'agent invité (agent/exec), terminée après « dure ».
@@ -316,6 +317,13 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		v.previous, v.changed = v.Status, now
 		v.Status, v.booted, v.reboot = "running", now, false
 		reply(w, f.addTask("qmstart", id))
+	case what == "status/reboot" && r.Method == http.MethodPost:
+		if v.Status != "running" {
+			fail(w, 500, "VM is not running")
+			return
+		}
+		v.booted = now
+		reply(w, f.addTask("qmreboot", id))
 	case (what == "status/shutdown" || what == "status/stop") && r.Method == http.MethodPost:
 		v.previous, v.changed = v.Status, now
 		v.Status = "stopped"
@@ -417,13 +425,27 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 	case what == "snapshot" && r.Method == http.MethodPost:
 		v.snaps = append(v.snaps, r.PostForm.Get("snapname"))
 		reply(w, f.addTask("qmsnapshot", id))
+	case what == "agent/file-write" && r.Method == http.MethodPost:
+		if v.files == nil {
+			v.files = map[string]string{}
+		}
+		v.files[r.PostForm.Get("file")] = r.PostForm.Get("content")
+		reply(w, nil)
 	case what == "agent/file-read":
 		if v.Status != "running" || now.Sub(v.booted) < f.AgentIP {
 			fail(w, 500, "QEMU guest agent is not running")
 			return
 		}
 		log := "lab-init : démarrage\n"
+		// réglages présents (CD dans le lecteur, ou déposés par l'agent invité puis appliqués au redémarrage)
+		configured := v.cdrom != "" && !strings.HasPrefix(v.cdrom, "none")
+		if _, ok := v.files["/var/lib/lab-init/incoming.lab.env"]; ok {
+			configured = true
+		}
 		if now.Sub(v.booted) >= f.AgentDone {
+			if configured {
+				log += "Nouvelle instance (essai) : configuration initiale\n"
+			}
 			log += "lab-init : aucune fonctionnalité demandée\n"
 		}
 		reply(w, map[string]interface{}{"content": log})
@@ -503,4 +525,16 @@ func (f *Fake) upgradeLog(v *VM) string {
 		out.WriteString("VMF-REDEMARRER\n")
 	}
 	return out.String()
+}
+
+// File : contenu d'un fichier écrit dans une VM par l'agent invité (tests).
+func (f *Fake) File(vmid int, path string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v := f.vms[vmid]
+	if v == nil {
+		return "", false
+	}
+	c, ok := v.files[path]
+	return c, ok
 }

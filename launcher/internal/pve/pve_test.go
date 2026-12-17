@@ -411,7 +411,7 @@ func TestComputeRights(t *testing.T) {
 		"/sdn/zones/zone-perso": {"SDN.Use": 0},
 	}
 	r := ComputeRights(perso, "perso", "disques", "iso")
-	if r.Audit || !r.VMs || !r.Power || !r.Delete || !r.Update || !r.BackupPool || r.ISOUpload || r.Create || r.Level != "" {
+	if r.Audit || !r.VMs || !r.Power || !r.Delete || !r.Update || !r.BackupPool || r.ISOUpload || !r.AgentWrite || !r.Create || r.Level != "" {
 		t.Errorf("compte personnel : %+v", r)
 	}
 	// Un droit non propagé (0) sur un parent ne vaut pas pour ses enfants

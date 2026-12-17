@@ -363,3 +363,31 @@ func fixLatin1(s string) string {
 	}
 	return string(b)
 }
+
+// AgentWriteFile écrit un fichier dans une VM de VM Factory par l'agent invité (droit VM.GuestAgent.FileWrite) :
+// c'est ainsi que les réglages arrivent dans la VM quand le jeton ne peut pas envoyer de CD (pas d'envoi d'ISO).
+// Le contenu est du texte (au plus 60 Kio, limite de Proxmox).
+func (c *Client) AgentWriteFile(vmid int, path string, content []byte) error {
+	if _, err := c.owned(vmid); err != nil {
+		return err
+	}
+	if len(content) > 61440 {
+		return fmt.Errorf("fichier %s trop gros pour l'agent invité (%d octets, 61440 au plus)", path, len(content))
+	}
+	var err error
+	for until := time.Now().Add(AgentSettle); ; {
+		_, err = c.call(http.MethodPost, c.qemu(vmid)+"/agent/file-write", url.Values{"file": {path}, "content": {string(content)}})
+		if err == nil || !agentBusy(err) || time.Now().After(until) {
+			return err
+		}
+		time.Sleep(3 * c.Wait)
+	}
+}
+
+// Reboot redémarre une VM de VM Factory (arrêt propre par ACPI ou l'agent invité).
+func (c *Client) Reboot(vmid int) error {
+	if _, err := c.owned(vmid); err != nil {
+		return err
+	}
+	return c.do(http.MethodPost, c.qemu(vmid)+"/status/reboot", url.Values{"timeout": {"120"}}, shortTimeout)
+}

@@ -52,7 +52,7 @@ func (f *Fake) initAccess() {
 		pve.RoleISO:     set("Datastore.Allocate"),
 		// niveau « perso » : compte personnel sur un Proxmox qu'on n'administre pas (droits sur son pool, pas de
 		// lecture du serveur, pas d'envoi d'ISO)
-		"PersoVM":       set("VM.Allocate", "VM.Clone", "VM.Audit", "VM.PowerMgmt", "VM.Console", "VM.Config.CDROM", "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Disk", "VM.Config.Network", "VM.Config.Options", "VM.Config.HWType", "VM.Config.Cloudinit", "VM.GuestAgent.Audit", "VM.GuestAgent.FileRead", "VM.GuestAgent.Unrestricted", "VM.Snapshot", "VM.Backup", "Pool.Audit", "Pool.Allocate"),
+		"PersoVM":       set("VM.Allocate", "VM.Clone", "VM.Audit", "VM.PowerMgmt", "VM.Console", "VM.Config.CDROM", "VM.Config.CPU", "VM.Config.Memory", "VM.Config.Disk", "VM.Config.Network", "VM.Config.Options", "VM.Config.HWType", "VM.Config.Cloudinit", "VM.GuestAgent.Audit", "VM.GuestAgent.FileRead", "VM.GuestAgent.FileWrite", "VM.GuestAgent.Unrestricted", "VM.Snapshot", "VM.Backup", "Pool.Audit", "Pool.Allocate"),
 		"PersoStockage": set("Datastore.AllocateSpace"),
 	}
 	f.users = map[string]bool{"root@pam": true, pve.ServiceUser: true}
@@ -193,6 +193,8 @@ func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []s
 			need = "VM.PowerMgmt"
 		case what == "agent/exec" || what == "agent/exec-status":
 			need = "VM.GuestAgent.Unrestricted"
+		case what == "agent/file-write" && !f.can(f.caller(r), "VM.GuestAgent.Unrestricted", vmid):
+			need = "VM.GuestAgent.FileWrite"
 		case what == "snapshot" && r.Method == http.MethodPost:
 			need = "VM.Snapshot"
 		}

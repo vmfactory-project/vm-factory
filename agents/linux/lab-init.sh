@@ -100,23 +100,39 @@ write_nm() {
   log "Réseau (NetworkManager, carte $nic) : ${LAB_NET_MODE:-dhcp}${LAB_IP:+ $LAB_IP/$LAB_PREFIX via $LAB_GATEWAY}"
 }
 
+# Réglages trouvés dans un dossier (CD monté, ou fichiers déposés par l'agent invité) : appliqués une seule fois.
+use_config() {
+  local src="$1" new_id old_id
+  # shellcheck disable=SC1091
+  new_id=$(. "$src/lab.env" && echo "$LAB_INSTANCE_ID")
+  old_id=$(cat "$STATE/instance-id" 2>/dev/null || true)
+  if [ "$new_id" != "$old_id" ]; then
+    log "Nouvelle instance ($new_id) : configuration initiale"
+    rm -rf "$STATE/current"; mkdir -p "$STATE/current"; chmod 700 "$STATE/current"
+    cp "$src"/lab.env "$src"/feature-*.sh "$STATE/current/" 2>/dev/null || true
+    echo "$new_id" > "$STATE/instance-id"
+    rm -f "$STATE"/done-*
+    apply_base
+  fi
+}
+
 early() {
   grow_root
   ssh-keygen -A >/dev/null 2>&1          # clés SSH propres à cette VM (supprimées à la fabrication du template)
-  if dev=$(find_cd); then
+  # Sur un Proxmox où le jeton ne peut pas envoyer de CD, VM Factory dépose les réglages par l'agent invité :
+  # $STATE/incoming.<fichier> (lab.env écrit en dernier), puis redémarre la VM. Ils contiennent le mot de passe du
+  # compte : déplacés dans un dossier réservé à root, appliqués, puis effacés.
+  if [ -f "$STATE/incoming.lab.env" ]; then
+    local inc="$STATE/incoming" f
+    rm -rf "$inc"; mkdir -p "$inc"; chmod 700 "$inc"
+    for f in "$STATE"/incoming.*; do mv "$f" "$inc/${f##*/incoming.}"; done
+    log "Réglages déposés par l'agent invité"
+    use_config "$inc"
+    rm -rf "$inc"
+  elif dev=$(find_cd); then
     mkdir -p $MNT
     if mount -o ro "$dev" $MNT 2>>"$LOG"; then
-      # shellcheck disable=SC1091
-      new_id=$(. $MNT/lab.env && echo "$LAB_INSTANCE_ID")
-      old_id=$(cat "$STATE/instance-id" 2>/dev/null || true)
-      if [ "$new_id" != "$old_id" ]; then
-        log "Nouvelle instance ($new_id) : configuration initiale"
-        rm -rf "$STATE/current"; mkdir -p "$STATE/current"
-        cp $MNT/lab.env $MNT/feature-*.sh "$STATE/current/" 2>/dev/null || true
-        echo "$new_id" > "$STATE/instance-id"
-        rm -f "$STATE"/done-*
-        apply_base
-      fi
+      use_config "$MNT"
       umount $MNT
     fi
   else

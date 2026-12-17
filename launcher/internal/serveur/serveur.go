@@ -516,6 +516,20 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 	if s.refuseReadOnly(w, p) {
 		return
 	}
+	// Jeton sans droit d'envoyer d'ISO (ex. compte personnel sur un Proxmox qu'on n'administre pas) : réglages par
+	// l'agent invité de la VM, si le jeton peut y écrire.
+	if rt := s.rights(p, false); !rt.ISOUpload && rt.AgentWrite {
+		dir, err := s.projectDir()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if req.agentScript, err = os.ReadFile(filepath.Join(dir, "agents/linux/lab-init.sh")); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		req.viaAgent = true
+	}
 	job, err := s.Jobs.Create(p, account, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

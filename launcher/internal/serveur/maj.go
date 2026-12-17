@@ -284,8 +284,12 @@ func (s *Server) updatesAction(w http.ResponseWriter, r *http.Request, account s
 func (s *Server) waitAgent(c *pve.Client, vmid int) error {
 	end := time.Now().Add(s.Jobs.AgentWait)
 	for {
+		// deux réponses de suite : juste après le démarrage, l'agent répond une fois puis peut rester muet un moment
 		if c.AgentPing(vmid) == nil {
-			return nil
+			time.Sleep(s.Jobs.Poll)
+			if c.AgentPing(vmid) == nil {
+				return nil
+			}
 		}
 		if time.Now().After(end) {
 			return fmt.Errorf("l'agent invité ne répond pas après %s : qemu-guest-agent est-il installé dans la VM ?", s.Jobs.AgentWait)

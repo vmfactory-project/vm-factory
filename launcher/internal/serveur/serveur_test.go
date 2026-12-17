@@ -1195,3 +1195,56 @@ func TestSetupCode(t *testing.T) {
 		t.Fatalf("code encore demandé : %s", w.Body.String())
 	}
 }
+
+// Création sans envoi d'ISO (compte personnel) : réglages déposés par l'agent invité, puis redémarrage.
+func TestCreateViaAgent(t *testing.T) {
+	fake := fauxpve.New("vmfactory@pve!demo", "00000000-0000-0000-0000-000000000000")
+	fake.AgentIP, fake.AgentDone = 0, 0
+	fake.SetLevel("perso")
+	ts := httptest.NewUnstartedServer(fake)
+	ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+	ts.StartTLS()
+	defer ts.Close()
+	cfg := pve.Config{Name: "Démo", URL: ts.URL, Node: "pve", Pool: "vmfactory", ISOStorage: "local", VMStorage: "local-lvm",
+		TokenID: "vmfactory@pve!demo", TokenSecret: "00000000-0000-0000-0000-000000000000",
+		Fingerprint: pve.Fingerprint(ts.Certificate().Raw), WANBridge: "vmbr0", VMIDMin: 8000, VMIDMax: 8999}
+	c := pve.New(cfg)
+	c.Wait = time.Millisecond
+	perms, err := c.Permissions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rt := pve.ComputeRights(perms, cfg.Pool, cfg.VMStorage, cfg.ISOStorage); rt.ISOUpload || !rt.AgentWrite || !rt.Create {
+		t.Fatalf("droits du compte personnel : %+v", rt)
+	}
+	jobs := NewJobs()
+	jobs.Poll, jobs.AgentWait = 5*time.Millisecond, 5*time.Second
+	p := Proxmox{ID: "demo", Client: c}
+	req := CreateRequest{Server: "demo", Template: 9001, Name: "test2", CPUs: 1, MemGB: 1, User: "alex", Domain: "maison.internal", Password: "exemple",
+		viaAgent: true, agentScript: []byte("#!/bin/bash\n# agent d'essai\n")}
+	job, err := jobs.Create(p, "admin", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res Job
+	for i := 0; i < 500 && res.State == ""; i++ {
+		for _, x := range jobs.Snapshot("demo") {
+			if x.ID == job.ID && x.State != "en_cours" {
+				res = x
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if res.State != "ok" || !strings.Contains(res.Message, "alex@") {
+		t.Fatalf("création par l'agent : %+v", res)
+	}
+	if env, ok := fake.File(res.VMID, "/var/lib/lab-init/incoming.lab.env"); !ok || !strings.Contains(env, "LAB_DOMAIN='maison.internal'") {
+		t.Fatalf("réglages non déposés : %q", env)
+	}
+	if a, ok := fake.File(res.VMID, "/usr/local/sbin/lab-init"); !ok || !strings.Contains(a, "agent d'essai") {
+		t.Fatal("agent VM Factory non déposé")
+	}
+	if len(fake.ISOs()) != 0 || fake.CDROM(res.VMID) != "" {
+		t.Fatalf("un CD a été utilisé : %v %q", fake.ISOs(), fake.CDROM(res.VMID))
+	}
+}

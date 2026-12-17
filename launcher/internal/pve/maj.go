@@ -130,13 +130,13 @@ func (c *Client) AgentOS(vmid int) (id, pretty string, err error) {
 
 // agentRun lance un script FIXE de ce fichier dans la VM et attend sa fin. Renvoie le code de sortie et la sortie.
 func (c *Client) agentRun(vmid int, script string, timeout time.Duration) (int, string, error) {
-	// Juste après un démarrage, l'agent répond déjà au « ping » mais peut encore laisser une commande sans réponse
-	// (« got timeout ») le temps que la VM finisse de démarrer : on réessaie quelques fois avant d'abandonner.
+	// Juste après un démarrage, l'agent peut répondre au « ping » puis rester muet quelques instants (« got
+	// timeout », « not running ») le temps que la VM finisse de démarrer : on réessaie pendant AgentSettle.
 	var data []byte
 	var err error
-	for try := 1; ; try++ {
+	for until := time.Now().Add(AgentSettle); ; {
 		data, err = c.call(http.MethodPost, c.qemu(vmid)+"/agent/exec", url.Values{"command": {"/bin/sh", "-c", script}})
-		if err == nil || try == 5 || !agentBusy(err) {
+		if err == nil || !agentBusy(err) || time.Now().After(until) {
 			break
 		}
 		time.Sleep(3 * c.Wait)
@@ -174,6 +174,9 @@ func (c *Client) agentRun(vmid int, script string, timeout time.Duration) (int, 
 		time.Sleep(c.Wait)
 	}
 }
+
+// AgentSettle : durée pendant laquelle une commande refusée par un agent pas encore prêt est réessayée.
+var AgentSettle = 3 * time.Minute
 
 // agentBusy : l'agent invité n'a pas (encore) répondu à temps — erreur passagère, à réessayer.
 func agentBusy(err error) bool {

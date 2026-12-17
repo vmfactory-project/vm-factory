@@ -438,7 +438,6 @@
 "non lisible avec les droits de ce jeton (Sys.Audit)": "not readable with this token's rights (Sys.Audit)",
 "Aucun compte visible avec les droits de ce jeton (User.Modify ou Sys.Audit nécessaire) : la liste ne peut pas être vérifiée.": "No account visible with this token's rights (User.Modify or Sys.Audit needed): the list cannot be checked.",
 "Ce jeton appartient à votre propre compte Proxmox, pas à un compte de VM Factory : VM Factory ne peut pas changer ses droits. Ils se règlent dans Proxmox, par l'administrateur de ce serveur (Centre de données > Permissions).": "This token belongs to your own Proxmox account, not to a VM Factory account: VM Factory cannot change its rights. They are set in Proxmox, by this server's administrator (Datacenter > Permissions).",
-"Création impossible sur ce serveur : ce jeton ne peut pas envoyer le CD de réglages de la VM sur le stockage des ISO (droit Datastore.AllocateTemplate).": "Creation impossible on this server: this token cannot send the VM's settings CD to the ISO storage (Datastore.AllocateTemplate right).",
 "Ce jeton n'a pas ce droit sur le pool : seul l'administrateur de ce Proxmox peut le donner.": "This token does not have this right on the pool: only this Proxmox's administrator can grant it.",
 "Démarrer et arrêter les VM": "Start and stop VMs",
 "Supprimer des VM": "Delete VMs",
@@ -472,7 +471,10 @@
 "Rendre": "Release",
 "Confier cette VM à VM Factory sans changer la plage": "Hand this VM over to VM Factory without changing the range",
 "Ne plus confier cette VM à VM Factory (elle reste dans Proxmox)": "Stop handing this VM over to VM Factory (it stays in Proxmox)",
-"Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas. Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés": "Only Debian or Ubuntu VMs whose guest agent is running can be checked and updated; containers cannot. A stopped VM keeps its last known state; “turn it on” starts it for the check or the update, then turns it off again. The snapshots"
+"Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas. Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés": "Only Debian or Ubuntu VMs whose guest agent is running can be checked and updated; containers cannot. A stopped VM keeps its last known state; “turn it on” starts it for the check or the update, then turns it off again. The snapshots",
+"Création impossible sur ce serveur : ce jeton ne peut ni envoyer le CD de réglages de la VM (Datastore.AllocateTemplate sur le stockage des ISO), ni écrire les réglages par l'agent invité (VM.GuestAgent.FileWrite).": "Creation impossible on this server: this token can neither send the VM's settings CD (Datastore.AllocateTemplate on the ISO storage) nor write the settings through the guest agent (VM.GuestAgent.FileWrite).",
+"Ce jeton ne peut pas envoyer le CD d'outils sur le stockage des ISO (Datastore.AllocateTemplate).": "This token cannot send the tools CD to the ISO storage (Datastore.AllocateTemplate).",
+"Créer des VM (réglages par l'agent invité, sans CD)": "Create VMs (settings through the guest agent, no CD)"
 },
 "patterns": [
 [

@@ -1443,7 +1443,8 @@ function needFor(priv) {
   if (vmfAccount()) return NEED_LEVEL;
   return "Ce jeton n'a pas le droit " + priv + " sur le pool : seul l'administrateur de ce Proxmox peut le donner.";
 }
-const NEED_ISO = "Création impossible sur ce serveur : ce jeton ne peut pas envoyer le CD de réglages de la VM sur le stockage des ISO (droit Datastore.AllocateTemplate).";
+const NEED_ISO = "Création impossible sur ce serveur : ce jeton ne peut ni envoyer le CD de réglages de la VM (Datastore.AllocateTemplate sur le stockage des ISO), ni écrire les réglages par l'agent invité (VM.GuestAgent.FileWrite).";
+const NEED_TOOLS = "Ce jeton ne peut pas envoyer le CD d'outils sur le stockage des ISO (Datastore.AllocateTemplate).";
 const NEED_LEVEL = "Pour utiliser cette fonction, accordez au jeton le niveau « Création et gestion des VM de VM Factory » (bouton « Droits » en haut à droite).";
 const NEED_AUDIT = "Ce jeton ne peut pas lire tout le serveur : ouvrez « Droits » en haut à droite et appliquez le niveau voulu.";
 // Compte qui n'est pas celui de VM Factory (jeton personnel, droits donnés par l'administrateur du serveur) : VM Factory
@@ -1493,14 +1494,16 @@ function applyRights(r) {
   $("rightsBtn").hidden = false;
   $("rightsBtn").textContent = "Droits : " + (R["invérifiable"] ? "non vérifiés" : (levelShort[R.niveau] || "personnalisés"));
   $("rightsBtn").title = R["invérifiable"] ? "Proxmox n'a pas répondu : droits non vérifiés pour l'instant (rien n'est grisé)." : "Ce que VM Factory a le droit de faire sur ce serveur";
-  const createWhy = R.lecture_seule ? NEED_RO : (R.marche && !R.envoi_iso ? NEED_ISO : needFor("VM.Clone"));
+  const createWhy = R.lecture_seule ? NEED_RO : (R.marche && !R.envoi_iso && !R.ecriture_agent ? NEED_ISO : needFor("VM.Clone"));
   lock($("createForm").closest(".card"), !R.creation, createWhy);
   // Onglet « Mes VM » : toujours ouvert. Sans le niveau « Création et gestion des VM de VM Factory » (ou en lecture
   // seule), on y consulte les VM du pool : création, boutons d'action et mises à jour restent grisés.
   const tab = $("modeCreate");
   tab.disabled = false; delete tab.dataset.lock; $("modeCreateWrap").title = "";
-  $("modelOpen").disabled = !R.creation; $("modelOpen").title = R.creation ? "" : createWhy;
-  if (!R.creation) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = createWhy; } else delete $("modelOpen").dataset.lock;
+  // « Ajouter un modèle » envoie le CD d'outils : il faut le droit d'envoyer une ISO
+  const canTools = R.creation && R.envoi_iso, toolsWhy = R.creation ? NEED_TOOLS : createWhy;
+  $("modelOpen").disabled = !canTools; $("modelOpen").title = canTools ? "" : toolsWhy;
+  if (!canTools) { $("modelOpen").dataset.lock = "1"; $("modelOpen").parentElement.title = toolsWhy; } else delete $("modelOpen").dataset.lock;
 }
 
 // Fenêtre « Droits »
@@ -1519,7 +1522,7 @@ $("rightsBtn").addEventListener("click", () => {
   const pool = last && last.serveur ? last.serveur.pool : "";
   $("rgList").replaceChildren(el("div", { class: "t" }, "Ce que ce jeton permet sur le pool " + pool),
     ...[["Démarrer et arrêter les VM", R.marche], ["Supprimer des VM", R.suppression],
-      [R.marche && !R.envoi_iso ? "Créer des VM (envoi d'ISO refusé)" : "Créer des VM", R.creation],
+      [R.creation && !R.envoi_iso ? "Créer des VM (réglages par l'agent invité, sans CD)" : R.marche && !R.envoi_iso ? "Créer des VM (envoi d'ISO refusé)" : "Créer des VM", R.creation],
       ["Mettre à jour les VM", R.maj], ["Sauvegarder les VM", R.sauvegarde_pool], ["Lire tout le serveur (audit complet)", R.audit]]
       .map(([txt, ok]) => el("div", { class: ok ? "y" : "n" }, txt)));
   // Compte qui n'est pas celui de VM Factory (jeton personnel) : rien à régler ici, seulement l'explication

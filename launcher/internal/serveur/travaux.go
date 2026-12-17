@@ -127,6 +127,10 @@ type CreateRequest struct {
 	User     string `json:"compte"`
 	Domain   string `json:"domaine"` // domaine du réseau de la VM (nom complet : <nom>.<domaine>), ex. maison.internal
 	Password string `json:"motDePasse"`
+	// viaAgent : réglages écrits dans la VM par l'agent invité au lieu d'un CD (jeton sans droit d'envoyer d'ISO) ;
+	// agentScript : l'agent lab-init du projet, déposé dans la VM (celui du modèle peut ne pas lire ces réglages).
+	viaAgent    bool
+	agentScript []byte
 }
 
 var reVMName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,13}[a-z0-9]$`)
@@ -275,18 +279,22 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		return fmt.Errorf("%v (la VM %d est conservée pour examen ; supprimez-la depuis « Mes VM »)", e, vmid)
 	}
 
-	step("envoi du CD de configuration")
 	isoName := pve.ISOName(vmid)
-	if err := c.UploadISO(isoName, iso); err != nil {
-		return "", kept(err)
+	if !r.viaAgent {
+		step("envoi du CD de configuration")
+		if err := c.UploadISO(isoName, iso); err != nil {
+			return "", kept(err)
+		}
 	}
 
 	step("réglages (processeurs, mémoire, réseau)")
 	set := url.Values{
 		"cores":  {strconv.Itoa(v.CPUs)},
 		"memory": {strconv.Itoa(v.MemMB)},
-		"ide2":   {c.ISOVolume(isoName) + ",media=cdrom"},
 		"agent":  {"1"},
+	}
+	if !r.viaAgent {
+		set.Set("ide2", c.ISOVolume(isoName)+",media=cdrom")
 	}
 	for i, n := range v.NICs {
 		val, err := c.NetValue(v.Tmpl.HW.NICModel, n)
@@ -304,8 +312,26 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		return "", kept(err)
 	}
 
-	step("attente de l'adresse IP (premier démarrage)")
 	end := time.Now().Add(j.AgentWait)
+	if r.viaAgent {
+		// Sans CD : la VM démarre une première fois sans réglages, l'agent invité y dépose l'agent VM Factory et les
+		// réglages (fichiers « incoming.* »), puis un redémarrage les applique avant le réseau, comme avec le CD.
+		step("attente de l'agent invité (premier démarrage)")
+		if err := j.waitPing(c, vmid, end); err != nil {
+			return "", kept(err)
+		}
+		step("dépôt des réglages par l'agent invité")
+		if err := writeSettings(c, vmid, v.ConfigFiles, r.agentScript); err != nil {
+			return "", kept(err)
+		}
+		step("redémarrage pour appliquer les réglages")
+		if err := c.Reboot(vmid); err != nil {
+			return "", kept(err)
+		}
+		time.Sleep(j.Poll) // l'ancienne adresse ne doit pas être prise pour la nouvelle
+	}
+
+	step("attente de l'adresse IP (premier démarrage)")
 	var ips []string
 	for time.Now().Before(end) {
 		ips, err = c.AgentIPv4(vmid)
@@ -325,9 +351,12 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	step("configuration par l'agent VM Factory")
 	done := false
 	for time.Now().Before(end) {
-		if log, err := c.AgentReadFile(vmid, "/var/log/lab-init.log"); err == nil && strings.Contains(log, "aucune fonctionnalité demandée") {
-			done = true
-			break
+		// seulement la partie du journal écrite depuis l'arrivée des réglages (« Nouvelle instance »)
+		if log, err := c.AgentReadFile(vmid, "/var/log/lab-init.log"); err == nil {
+			if i := strings.LastIndex(log, "Nouvelle instance"); i >= 0 && strings.Contains(log[i:], "aucune fonctionnalité demandée") {
+				done = true
+				break
+			}
 		}
 		time.Sleep(j.Poll)
 	}
@@ -335,6 +364,9 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		return "", kept(fmt.Errorf("adresse %s obtenue, mais l'agent n'a pas fini sa configuration après %s", ips[0], j.AgentWait))
 	}
 
+	if r.viaAgent { // pas de CD : rien à retirer (l'agent a effacé les réglages déposés une fois appliqués)
+		return fmt.Sprintf("VM %d prête : %s@%s", vmid, r.User, ips[0]), nil
+	}
 	// Le CD contient le mot de passe du compte : une fois la VM configurée, on l'éjecte et on l'efface du
 	// Proxmox. L'agent ne le relit pas aux démarrages suivants (VM déjà configurée).
 	step("retrait du CD de configuration")
@@ -400,4 +432,49 @@ func (j *Jobs) Action(p Proxmox, account string, vmid int, action string) (*Job,
 	reply := j.copyOf(job)
 	go func() { j.finish(job, run(vmid), okMsg) }()
 	return reply, nil
+}
+
+// waitPing : attend que l'agent invité réponde deux fois de suite (juste après le démarrage, il peut répondre une
+// fois puis rester muet un moment).
+func (j *Jobs) waitPing(c *pve.Client, vmid int, end time.Time) error {
+	for {
+		if c.AgentPing(vmid) == nil {
+			time.Sleep(j.Poll)
+			if c.AgentPing(vmid) == nil {
+				return nil
+			}
+		}
+		if time.Now().After(end) {
+			return fmt.Errorf("l'agent invité ne répond pas après %s : qemu-guest-agent est-il installé et activé dans le modèle ?", j.AgentWait)
+		}
+		time.Sleep(j.Poll)
+	}
+}
+
+// AgentDir : dossier de l'agent VM Factory dans les VM ; les réglages y sont déposés sous les noms « incoming.<fichier> »
+// (l'agent invité ne crée pas de dossier).
+const AgentDir = "/var/lib/lab-init"
+
+// writeSettings dépose l'agent VM Factory puis les réglages (lab.env en dernier : sa présence dit à l'agent que tout
+// est arrivé).
+func writeSettings(c *pve.Client, vmid int, files map[string][]byte, agent []byte) error {
+	if len(agent) > 0 {
+		if err := c.AgentWriteFile(vmid, "/usr/local/sbin/lab-init", agent); err != nil {
+			return fmt.Errorf("dépôt de l'agent VM Factory : %w", err)
+		}
+	}
+	names := make([]string, 0, len(files))
+	for n := range files {
+		if n != "lab.env" {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	names = append(names, "lab.env")
+	for _, n := range names {
+		if err := c.AgentWriteFile(vmid, AgentDir+"/incoming."+n, files[n]); err != nil {
+			return fmt.Errorf("dépôt de %s : %w", n, err)
+		}
+	}
+	return nil
 }

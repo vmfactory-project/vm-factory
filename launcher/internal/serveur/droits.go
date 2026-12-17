@@ -59,7 +59,7 @@ func (s *Server) rights(p Proxmox, fresh bool) pve.Rights {
 	if p.Client.Config().ReadOnly {
 		r.ReadOnly = true
 		r.VMs, r.Update, r.BackupPool, r.BackupAll = false, false, false, false
-		r.Power, r.Delete, r.ISOUpload, r.Create = false, false, false, false
+		r.Power, r.Delete, r.ISOUpload, r.Create, r.AgentWrite = false, false, false, false, false
 	}
 	return r
 }
@@ -80,7 +80,7 @@ func (s *Server) tokenRights(p Proxmox, fresh bool) pve.Rights {
 	} else {
 		// Droits illisibles (Proxmox ancien ou injoignable) : rien n'est grisé, Proxmox refusera ce qui n'est pas permis
 		r = pve.Rights{Audit: true, VMs: true, Update: true, BackupPool: true, BackupAll: true, Unverifiable: true,
-			Power: true, Delete: true, ISOUpload: true, Create: true}
+			Power: true, Delete: true, ISOUpload: true, Create: true, AgentWrite: true}
 	}
 	if _, ok := cfg.AuditConfig(); ok { // ancien jeton d'audit (2d) : lecture + sauvegarde de toutes les VM
 		r.Audit, r.BackupPool, r.BackupAll = true, true, true
