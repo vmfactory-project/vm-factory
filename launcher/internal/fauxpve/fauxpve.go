@@ -621,3 +621,19 @@ func (f *Fake) Conf(id int, key string) string {
 	}
 	return ""
 }
+
+// PowerOff éteint une VM comme le bouton « Arrêter » de Proxmox (tests : VM arrêtée pendant une création).
+func (f *Fake) PowerOff(id int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v, ok := f.vms[id]; ok {
+		v.previous, v.changed, v.Status = v.Status, time.Now(), "stopped"
+	}
+}
+
+// Remove supprime une VM comme le ferait l'interface de Proxmox (tests).
+func (f *Fake) Remove(id int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.vms, id)
+}

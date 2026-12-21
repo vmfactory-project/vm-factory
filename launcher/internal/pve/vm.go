@@ -392,3 +392,7 @@ func (c *Client) Reboot(vmid int) error {
 	}
 	return c.do(http.MethodPost, c.qemu(vmid)+"/status/reboot", url.Values{"timeout": {"120"}}, shortTimeout)
 }
+
+// CurrentStatus : état en direct d'une VM (status/current, sans le retard de la liste des ressources) ; vide si
+// illisible.
+func (c *Client) CurrentStatus(vmid int) string { return c.liveStatus(vmid, "") }

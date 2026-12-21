@@ -358,10 +358,20 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		}
 		step("dépôt des réglages par l'agent invité")
 		if err := writeSettings(c, vmid, v.ConfigFiles, r.agentScript); err != nil {
+			if e := interrupted(c, vmid); e == errDeleted { // VM arrêtée ou supprimée à la main : message clair
+				return "", e
+			} else if e != nil {
+				err = e
+			}
 			return "", kept(err)
 		}
 		step("redémarrage pour appliquer les réglages")
 		if err := c.Reboot(vmid); err != nil {
+			if e := interrupted(c, vmid); e == errDeleted { // VM arrêtée ou supprimée à la main : message clair
+				return "", e
+			} else if e != nil {
+				err = e
+			}
 			return "", kept(err)
 		}
 		time.Sleep(j.Poll) // l'ancienne adresse ne doit pas être prise pour la nouvelle
@@ -380,6 +390,11 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		if errors.As(err, &apiErr) && apiErr.Status == 403 { // droit manquant : inutile d'attendre
 			return "", kept(err)
 		}
+		if err := interrupted(c, vmid); err == errDeleted {
+			return "", err
+		} else if err != nil {
+			return "", kept(err)
+		}
 		time.Sleep(j.Poll)
 	}
 	if !dhcpInternal && len(ips) == 0 {
@@ -395,6 +410,11 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 				done = true
 				break
 			}
+		}
+		if err := interrupted(c, vmid); err == errDeleted {
+			return "", err
+		} else if err != nil {
+			return "", kept(err)
 		}
 		time.Sleep(j.Poll)
 	}
@@ -530,8 +550,31 @@ func (j *Jobs) waitPing(c *pve.Client, vmid int, end time.Time) error {
 		if time.Now().After(end) {
 			return fmt.Errorf("l'agent invité ne répond pas après %s : qemu-guest-agent est-il installé et activé dans le modèle ?", j.AgentWait)
 		}
+		if err := interrupted(c, vmid); err != nil {
+			return err
+		}
 		time.Sleep(j.Poll)
 	}
+}
+
+// errStopped, errDeleted : la VM a été arrêtée ou supprimée (à la main) pendant la création : inutile d'attendre la
+// fin du délai.
+var (
+	errStopped = errors.New("la VM a été arrêtée pendant la création : création interrompue")
+	errDeleted = errors.New("la VM a été supprimée pendant la création : création interrompue")
+)
+
+// interrupted : VM arrêtée ou supprimée pendant les attentes de la création (nil sinon).
+func interrupted(c *pve.Client, vmid int) error {
+	switch c.CurrentStatus(vmid) {
+	case "stopped":
+		return errStopped
+	case "":
+		if _, err := c.Guest(vmid); err != nil && strings.Contains(err.Error(), "introuvable") {
+			return errDeleted
+		}
+	}
+	return nil
 }
 
 // AgentDir : dossier de l'agent VM Factory dans les VM ; les réglages y sont déposés sous les noms « incoming.<fichier> »

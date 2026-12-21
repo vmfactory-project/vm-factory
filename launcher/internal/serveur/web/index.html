@@ -866,6 +866,7 @@ async function refresh() {
   const usable = d.modeles.some((m) => !m.indisponible);
   $("cNoModel").hidden = usable;
   for (const e of $("createForm").querySelectorAll("input, select, #cGo, #cGen, #cShow")) e.disabled = !usable;
+  if (usable) checkIP(); // adresse fixe incorrecte : « Créer la VM » reste grisé même après le rafraîchissement
 }
 
 // Seuls les ÉCHECS sont affichés au-dessus de la liste (avec une croix pour les masquer) ; une opération

@@ -148,3 +148,55 @@ func TestLabCDInternal(t *testing.T) {
 		t.Fatalf("DHCP : %v\n%s", err, v.ConfigFiles["lab.env"])
 	}
 }
+
+// TestCreateStoppedVM : VM éteinte à la main pendant la création → la création s'arrête aussitôt (pas au bout du
+// délai d'attente) et la VM redevient supprimable.
+func TestCreateStoppedVM(t *testing.T) {
+	for _, del := range []bool{false, true} {
+		createInterrupted(t, del)
+	}
+}
+
+func createInterrupted(t *testing.T, del bool) {
+	fake := fauxpve.New("vmfactory@pve!demo", "00000000-0000-0000-0000-000000000000")
+	fake.Lag, fake.AgentIP, fake.AgentDone = 0, 0, time.Hour // l'agent VM Factory ne finit jamais
+	ts := httptest.NewUnstartedServer(fake)
+	ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+	ts.StartTLS()
+	defer ts.Close()
+	cfg := pve.Config{Name: "Démo", URL: ts.URL, Node: "pve", Pool: "vmfactory", ISOStorage: "local", VMStorage: "local-lvm",
+		TokenID: "vmfactory@pve!demo", TokenSecret: "00000000-0000-0000-0000-000000000000",
+		Fingerprint: pve.Fingerprint(ts.Certificate().Raw), WANBridge: "vmbr0", VMIDMin: 8000, VMIDMax: 8999}
+	jobs := NewJobs()
+	jobs.Poll, jobs.AgentWait = 10*time.Millisecond, time.Hour
+	p := Proxmox{ID: "demo", Client: pve.New(cfg)}
+	job, err := jobs.Create(p, "admin", CreateRequest{Server: "demo", Template: 9001, Name: "arret", CPUs: 1, MemGB: 1,
+		User: "alex", Domain: "maison.internal", Password: "exemple"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res Job
+	for i := 0; i < 500 && res.State == ""; i++ {
+		for _, x := range jobs.Snapshot("demo") {
+			if x.ID == job.ID {
+				if x.VMID != 0 && strings.Contains(x.Step, "agent VM Factory") {
+					fake.PowerOff(x.VMID)
+					if del {
+						fake.Remove(x.VMID)
+					}
+				}
+				if x.State != "en_cours" {
+					res = x
+				}
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	want := map[bool]string{false: "arrêtée pendant la création", true: "supprimée pendant la création"}[del]
+	if res.State != "echec" || !strings.Contains(res.Message, want) {
+		t.Fatalf("création non interrompue : %+v", res)
+	}
+	if jobs.Busy("demo")[res.VMID] {
+		t.Fatal("VM toujours marquée occupée")
+	}
+}
