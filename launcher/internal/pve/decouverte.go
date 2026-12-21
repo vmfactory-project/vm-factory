@@ -228,6 +228,17 @@ func WriteConfig(path string, c Config) error {
 			line(k, c.Bridges[k])
 		}
 	}
+	if len(c.Addressing) > 0 {
+		keys := make([]string, 0, len(c.Addressing))
+		for k := range c.Addressing {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		b.WriteString("\n[adressage]\n")
+		for _, k := range keys {
+			line(k, c.Addressing[k])
+		}
+	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, []byte(b.String()), 0o600); err != nil {
 		return err

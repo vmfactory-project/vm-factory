@@ -44,6 +44,9 @@ type Config struct {
 	VMIDMax        int
 	// Bridges : réseau interne du plan (lan_server…) -> pont Proxmox (vmbr101…). Section [reseaux] du fichier.
 	Bridges map[string]string
+	// Addressing : adressage de chaque réseau interne, « CIDR passerelle » (ex. « 10.10.10.0/24 10.10.10.1 »).
+	// Section [adressage] du fichier ; réseau absent = adressage par défaut (DefaultSubnets).
+	Addressing map[string]string
 	// ReadOnly : serveur en lecture seule, réglé dans la page (clé lecture_seule). VM Factory y affiche le tableau
 	// de bord et l'audit, mais n'y écrit rien : le client refuse toute requête autre qu'une lecture (client.go).
 	ReadOnly bool
@@ -92,7 +95,7 @@ func LoadConfig(path string) (Config, error) {
 	}
 	defer f.Close()
 
-	cfg := Config{Bridges: map[string]string{}}
+	cfg := Config{Bridges: map[string]string{}, Addressing: map[string]string{}}
 	section := ""
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {
@@ -117,8 +120,12 @@ func LoadConfig(path string) (Config, error) {
 			cfg.Bridges[key] = val
 			continue
 		}
+		if section == "adressage" { // réseau du plan -> « CIDR passerelle »
+			cfg.Addressing[key] = val
+			continue
+		}
 		if section != "" {
-			return Config{}, fmt.Errorf("%s, ligne %d : section [%s] inconnue (seule [reseaux] existe)", path, n, section)
+			return Config{}, fmt.Errorf("%s, ligne %d : section [%s] inconnue (seules [reseaux] et [adressage] existent)", path, n, section)
 		}
 		if err := cfg.set(key, val, isText); err != nil {
 			return Config{}, fmt.Errorf("%s, ligne %d : %w", path, n, err)

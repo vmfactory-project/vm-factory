@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -107,6 +108,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/lecture-seule", s.api(true, s.readOnlySet))
 	mux.HandleFunc("/api/serveurs/plage", s.api(true, s.rangeSet))
 	mux.HandleFunc("/api/serveurs/pools-modeles", s.api(true, s.modelPoolsSet))
+	mux.HandleFunc("/api/serveurs/ponts", s.api(true, s.bridgesList))
+	mux.HandleFunc("/api/serveurs/reseaux", s.api(true, s.networksSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	mux.HandleFunc("/api/vm/instantanes", s.api(true, s.snapList))
@@ -494,6 +497,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 		"vms":           vms,
 		"hors_plage":    outside,
 		"modeles":       models,
+		"reseaux":       internalNets(cfg),
 		"pools_modeles": map[string]interface{}{"choisis": modelPools(cfg), "visibles": sortedKeys(otherPools)},
 		"taches":        tasks,
 		"erreurs":       errs,
@@ -547,12 +551,52 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 		}
 		req.viaAgent = true
 	}
+	if req.Network != "" {
+		req.reserved = s.takenIPs(p)
+	}
 	job, err := s.Jobs.Create(p, account, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, job)
+}
+
+// takenIPs : adresses déjà prises sur les réseaux internes du serveur, par réseau : adresses fixes notées dans les VM
+// du pool (même éteintes) et adresses vues par l'agent invité (cache du tableau de bord).
+func (s *Server) takenIPs(p Proxmox) map[string][]string {
+	c := p.Client
+	cfg := c.Config()
+	guests, err := c.Guests()
+	if err != nil {
+		return nil
+	}
+	var ids []int
+	for _, g := range guests {
+		if g.Pool == cfg.Pool && g.Template != 1 && c.OnNode(g) {
+			ids = append(ids, g.VMID)
+		}
+	}
+	out := c.NotedIPs(ids)
+	ipCacheMu.Lock()
+	defer ipCacheMu.Unlock()
+	for key, e := range ipCache {
+		if !strings.HasPrefix(key, p.ID+"/") {
+			continue
+		}
+		for _, ip := range e.ips {
+			a, err := netip.ParseAddr(ip)
+			if err != nil {
+				continue
+			}
+			for _, sn := range cfg.PlanSubnets() {
+				if pfx, err := netip.ParsePrefix(sn.CIDR); err == nil && pfx.Contains(a) {
+					out[sn.Name] = append(out[sn.Name], ip)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // labAction : Démarrer, Arrêter ou Supprimer une VM de VM Factory.

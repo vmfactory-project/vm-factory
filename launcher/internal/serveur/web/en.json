@@ -547,7 +547,22 @@
 "Supprimer cet instantané (confirmation demandée)": "Delete this snapshot (confirmation asked)",
 "Autres pools de modèles": "Other template pools",
 "VM Factory peut aussi prendre des modèles dans ces pools. Les VM créées restent dans le pool principal. Seuls les pools où ce jeton voit un modèle sont proposés.": "VM Factory can also take templates from these pools. Created VMs stay in the main pool. Only pools where this token sees a template are offered.",
-"Aucun autre pool avec un modèle visible.": "No other pool with a visible template."
+"Aucun autre pool avec un modèle visible.": "No other pool with a visible template.",
+"Réseaux internes": "Internal networks",
+"Réseaux internes…": "Internal networks…",
+"Reliez chaque réseau à un pont ou un VNet": "Link each network to a bridge or VNet",
+"déjà créé": "already created",
+"dans Proxmox. Choisissez des réseaux": "in Proxmox. Choose networks",
+"isolés et réservés à vous": "isolated and reserved for you",
+"(sans DHCP ni autres utilisateurs) : le routeur de ces réseaux sera votre pfSense. VM Factory ne crée ni ne modifie aucun réseau de Proxmox.": "(no DHCP, no other users): the router of these networks will be your pfSense. VM Factory creates or changes no Proxmox network.",
+"Enregistrer": "Save",
+"Adresse sur ce réseau": "Address on this network",
+"Fixe, choisie par VM Factory (à partir de .10)": "Static, chosen by VM Factory (from .10)",
+"Fixe, choisie par vous": "Static, chosen by you",
+"DHCP (serveur du réseau, ex. pfSense)": "DHCP (network's server, e.g. pfSense)",
+"Adresse IP": "IP address",
+"Pont ou VNet": "Bridge or VNet",
+"Passerelle (pfSense)": "Gateway (pfSense)"
 },
 "patterns": [
 [
@@ -948,6 +963,46 @@
 [
 "^pool (\\S+)$",
 "pool $1",
+""
+],
+[
+"^Réseau (\\S+), passerelle (\\S+) \\(votre pfSense\\)\\. Sans serveur DHCP allumé, la VM est créée sans adresse\\.$",
+"Network $1, gateway $2 (your pfSense). With no DHCP server running, the VM is created without an address.",
+""
+],
+[
+"^Réseau (\\S+), passerelle (\\S+) \\(votre pfSense\\)\\. L'adresse est notée dans la VM \\(Notes de Proxmox\\) pour ne pas être redonnée\\.$",
+"Network $1, gateway $2 (your pfSense). The address is noted in the VM (Proxmox Notes) so it is not given again.",
+""
+],
+[
+"^Ponts disponibles : (.+)\\.$",
+"Available bridges: $1.",
+""
+],
+[
+"^Liste des ponts illisible avec ce jeton : tapez leur nom \\((.+)\\)\\.$",
+"Bridge list unreadable with this token: type their names ($1).",
+""
+],
+[
+"^(\\S+) : (\\S+) est le réseau de la box \\(WAN\\) ; un réseau interne doit être un autre pont, isolé$",
+"$1: $2 is the home router network (WAN); an internal network must be another, isolated bridge",
+""
+],
+[
+"^(\\S+) et (\\S+) : le même pont \\((\\S+)\\) ne peut pas servir à deux réseaux$",
+"$1 and $2: the same bridge ($3) cannot serve two networks",
+""
+],
+[
+"^(\\S+) et (\\S+) : les deux réseaux se chevauchent \\((.+)\\)$",
+"$1 and $2: the two networks overlap ($3)",
+""
+],
+[
+"^indiquez l'adresse IP fixe de la VM \\(ex\\. (.+)\\)$",
+"enter the VM's static IP address (e.g. $1)",
 ""
 ]
 ]

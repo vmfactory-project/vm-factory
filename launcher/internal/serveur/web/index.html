@@ -171,6 +171,8 @@
   .ok { padding:10px 14px; border:1px solid #2E5A3A; background:#1B2A20; border-radius:8px; color:#9BE3B0; font-size:13px; }
   .act { height:32px; padding:0 10px; border-radius:7px; border:1px solid var(--line2); background:transparent; color:var(--ink); font-size:12.5px; text-decoration:none; display:inline-flex; align-items:center; }
   .act:hover { border-color:var(--acc); }
+  .netrow { gap:10px; justify-content:flex-start; align-items:flex-end; padding:6px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .netrow label { flex:1; min-width:130px; }
   .snrow { display:flex; gap:12px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .snrow .nm { flex:1; overflow-wrap:anywhere; } .snrow .dt { color:var(--mute); }
   .act.danger { color:var(--bad); } .act.danger.armed { background:var(--red); border-color:var(--red); color:#fff; }
@@ -315,8 +317,15 @@
           <label>Nom de la VM<input id="cName" placeholder="vm-1" maxlength="15" pattern="[a-z][a-z0-9\-]{0,13}[a-z0-9]" title="2 à 15 caractères : minuscules, chiffres, tirets"></label>
           <label>Processeurs<input id="cCpu" type="number" value="1" min="1" max="32" required></label>
           <label>Mémoire (Go)<input id="cMem" type="number" value="1" min="1" max="128" required></label>
-          <label>Réseau<select id="cNet"><option id="cNetBox">Réseau de la box</option><option disabled>Réseaux internes : non pris en charge sur Proxmox</option></select></label>
+          <label><span style="display:flex; justify-content:space-between; gap:8px">Réseau<button type="button" class="linkbtn small" id="netOpen" style="padding:0">Réseaux internes…</button></span><select id="cNet"><option id="cNetBox" value="">Réseau de la box</option></select></label>
           <label>Compte créé dans la VM<input id="cUser" placeholder="user" maxlength="32" pattern="[a-z_][a-z0-9_\-]{0,31}" title="minuscules, chiffres, _ et -"></label>
+          <div class="full row" id="cAddrRow" hidden style="gap:10px; justify-content:flex-start; flex-wrap:wrap">
+            <label style="flex:1; min-width:200px">Adresse sur ce réseau<select id="cAddr">
+              <option value="auto">Fixe, choisie par VM Factory (à partir de .10)</option>
+              <option value="fixe">Fixe, choisie par vous</option>
+              <option value="dhcp">DHCP (serveur du réseau, ex. pfSense)</option></select></label>
+            <label id="cIPWrap" hidden style="flex:1; min-width:160px">Adresse IP<input id="cIP" placeholder="10.10.10.20" maxlength="15" autocomplete="off" spellcheck="false"></label>
+            <p class="small mute" id="cNetInfo" style="margin:0; flex-basis:100%"></p></div>
           <label class="full">Domaine de la VM <span class="small mute">(nom complet : <span class="mono" id="cFqdn">nom.domaine</span>)</span>
             <input id="cDom" placeholder="vmf.internal" maxlength="100" autocomplete="off" spellcheck="false">
             <span class="small" id="cDomHint"></span></label>
@@ -439,6 +448,16 @@
     <h2 id="mjTitle"></h2>
     <div id="mjBody" class="small"></div>
     <div class="row" style="margin-top:16px; justify-content:flex-end; gap:8px"><button class="btn" type="button" id="mjCancel">Annuler</button><button class="btn" type="button" id="mjCheck">Vérifier d'abord</button><button class="btn main" type="button" id="mjGo">Mettre à jour</button></div>
+  </dialog>
+  <!-- Réseaux internes du serveur : pont existant + adressage de chaque réseau du plan -->
+  <dialog id="netDlg" aria-labelledby="netTitle" class="tutodlg">
+    <div class="row"><h2 id="netTitle" style="flex:1">Réseaux internes</h2><button class="btn" type="button" id="netClose">Fermer</button></div>
+    <p class="small mute" style="margin:4px 0 10px">Reliez chaque réseau à un pont ou un VNet <b>déjà créé</b> dans Proxmox. Choisissez des réseaux
+      <b>isolés et réservés à vous</b> (sans DHCP ni autres utilisateurs) : le routeur de ces réseaux sera votre pfSense. VM Factory ne crée ni ne modifie aucun réseau de Proxmox.</p>
+    <div id="netRows"></div>
+    <p class="small" id="netWarn" style="margin:8px 0 0; color:var(--sub)"></p>
+    <datalist id="netBridges"></datalist>
+    <div class="row" style="margin-top:12px"><span id="netErr" class="small" style="color:var(--bad); flex:1"></span><button class="btn main" type="button" id="netSave">Enregistrer</button></div>
   </dialog>
   <!-- Instantanés d'une VM (créer, revenir, supprimer) -->
   <dialog id="snDlg" aria-labelledby="snTitle" class="tutodlg">
@@ -808,6 +827,7 @@ async function refresh() {
   $("readAt").textContent = "mis à jour à " + d.lu_a;
   $("poolInfo").textContent = "pool " + d.serveur.pool;
   $("cNetBox").textContent = "Box (" + d.serveur.pont + ")";
+  renderNets(d.reseaux || []);
 
   const n = d.noeud;
   $("gCpu").textContent = n ? Math.round(n.cpu * 100) + " %" : "—";
@@ -921,6 +941,56 @@ function renderVMs(d) {
     if (del ? !R.suppression : !R.marche) lockButton(b, needFor(del ? "VM.Allocate" : "VM.PowerMgmt"));
   }
 }
+
+// --- Réseaux internes ---
+let netList = [];
+// renderNets : options du champ « Réseau » de « Créer une VM » (box + réseaux reliés à un pont)
+function renderNets(nets) {
+  netList = nets;
+  const sel = $("cNet"), keep = sel.value;
+  for (const o of [...sel.options]) if (o.value) o.remove();
+  for (const n of nets.filter((x) => x.pont)) sel.append(el("option", { value: n.nom }, n.nom + " — " + n.pont + " (" + n.cidr + ")"));
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+  addrRow();
+}
+function addrRow() {
+  const n = netList.find((x) => x.nom === $("cNet").value);
+  $("cAddrRow").hidden = !n;
+  $("cIPWrap").hidden = !n || $("cAddr").value !== "fixe";
+  if (n) {
+    $("cIP").placeholder = n.cidr.replace(/\.0\/\d+$/, ".20");
+    $("cNetInfo").textContent = "Réseau " + n.cidr + ", passerelle " + n.passerelle + " (votre pfSense). " +
+      ($("cAddr").value === "dhcp" ? "Sans serveur DHCP allumé, la VM est créée sans adresse." : "L'adresse est notée dans la VM (Notes de Proxmox) pour ne pas être redonnée.");
+  }
+}
+$("cNet").addEventListener("change", addrRow);
+$("cAddr").addEventListener("change", addrRow);
+
+async function openNets() {
+  $("netErr").textContent = ""; $("netWarn").textContent = "";
+  $("netRows").replaceChildren(...netList.map((n) => el("div", { class: "row netrow", "data-net": n.nom },
+    el("span", { class: "mono", style: "width:90px" }, n.nom),
+    el("label", {}, "Pont ou VNet", el("input", { class: "nPont", list: "netBridges", value: n.pont, placeholder: "aucun", maxlength: "32", spellcheck: "false" })),
+    el("label", {}, "Réseau", el("input", { class: "nCidr", value: n.cidr, maxlength: "18", spellcheck: "false" })),
+    el("label", {}, "Passerelle (pfSense)", el("input", { class: "nGw", value: n.passerelle, maxlength: "15", spellcheck: "false" })))));
+  $("netDlg").showModal();
+  try {
+    const r = await api("/api/serveurs/ponts", { srv: current.id });
+    $("netBridges").replaceChildren(...r.ponts.filter((b) => b.nom !== r.wan).map((b) => el("option", { value: b.nom }, b.commentaire || "")));
+    $("netWarn").textContent = r.erreur ? "Liste des ponts illisible avec ce jeton : tapez leur nom (" + r.erreur + ")."
+      : r.ponts.length ? "Ponts disponibles : " + r.ponts.filter((b) => b.nom !== r.wan).map((b) => b.nom + (b.commentaire ? " (" + b.commentaire + ")" : "")).join(", ") + "." : "";
+  } catch (e) { $("netWarn").textContent = e.message; }
+}
+$("netOpen").addEventListener("click", openNets);
+$("netClose").addEventListener("click", () => $("netDlg").close());
+$("netSave").addEventListener("click", async () => {
+  $("netErr").textContent = ""; $("netSave").disabled = true;
+  const nets = [...$("netRows").querySelectorAll(".netrow")].map((r) => ({ nom: r.dataset.net,
+    pont: r.querySelector(".nPont").value.trim(), cidr: r.querySelector(".nCidr").value.trim(), passerelle: r.querySelector(".nGw").value.trim() }));
+  try { await api("/api/serveurs/reseaux", { srv: current.id, reseaux: nets }); $("netDlg").close(); refresh(); }
+  catch (e) { $("netErr").textContent = e.message; }
+  finally { $("netSave").disabled = false; }
+});
 
 // --- Instantanés d'une VM ---
 let snVM = null, snArmed = "";
@@ -1077,7 +1147,8 @@ $("createForm").addEventListener("submit", async (ev) => {
   $("cGo").disabled = true;
   try {
     await api("/api/vm/creer", { srv: current.id, modele: Number($("cModel").value), nom: val("cName"),
-      cpu: Number($("cCpu").value), memoire: Number($("cMem").value), compte: val("cUser"), domaine: val("cDom"), motDePasse: $("cPw").value });
+      cpu: Number($("cCpu").value), memoire: Number($("cMem").value), compte: val("cUser"), domaine: val("cDom"), motDePasse: $("cPw").value,
+      reseau: $("cNet").value, adresse: $("cNet").value ? $("cAddr").value : "", ip: $("cAddr").value === "fixe" ? val("cIP") : "" });
     saveDomain();
     $("cName").value = ""; $("cPw").value = ""; $("cPw").type = "password"; $("cShow").textContent = "Afficher";
     refresh();

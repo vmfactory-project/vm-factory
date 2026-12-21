@@ -127,6 +127,13 @@ type CreateRequest struct {
 	User     string `json:"compte"`
 	Domain   string `json:"domaine"` // domaine du réseau de la VM (nom complet : <nom>.<domaine>), ex. maison.internal
 	Password string `json:"motDePasse"`
+	// Network : réseau interne du plan (lan_server…) relié à un pont du serveur ; vide = réseau de la box.
+	// AddrMode : « auto » (adresse fixe choisie par VM Factory), « fixe » (IP donnée) ou « dhcp ».
+	Network  string `json:"reseau,omitempty"`
+	AddrMode string `json:"adresse,omitempty"`
+	IP       string `json:"ip,omitempty"`
+	// reserved : adresses déjà prises sur les réseaux internes (VM du pool), réseau -> adresses
+	reserved map[string][]string
 	// viaAgent : réglages écrits dans la VM par l'agent invité au lieu d'un CD (jeton sans droit d'envoyer d'ISO) ;
 	// agentScript : l'agent lab-init du projet, déposé dans la VM (celui du modèle peut ne pas lire ces réglages).
 	viaAgent    bool
@@ -178,12 +185,25 @@ func (r *CreateRequest) Check() error {
 	case len(r.Password) > 128 || strings.ContainsAny(r.Password, "\r\n"):
 		return errors.New("mot de passe trop long ou contenant un retour à la ligne")
 	}
+	r.IP = strings.TrimSpace(r.IP)
+	switch {
+	case r.Network == "":
+		r.AddrMode, r.IP = "", ""
+	case r.AddrMode == "" || r.AddrMode == "auto" || r.AddrMode == "dhcp":
+		r.IP = ""
+	case r.AddrMode == "fixe":
+		if r.IP == "" {
+			return errors.New("indiquez l'adresse IP fixe de la VM (ex. 10.10.10.20)")
+		}
+	default:
+		return errors.New("mode d'adresse inconnu")
+	}
 	return nil
 }
 
 // labCD prépare le plan de la VM et son CD de configuration LABCFG, avec le même code que VirtualBox et VMware.
 // modelUser : le compte qui existe déjà dans le modèle ; l'agent le RENOMME en r.User et lui donne r.Password.
-func labCD(r CreateRequest, family, modelUser string) (*plan.VM, []byte, error) {
+func labCD(r CreateRequest, family, modelUser string, subnets []model.Subnet) (*plan.VM, []byte, error) {
 	cat := model.Catalog{
 		Templates: []model.Template{{
 			ID: "proxmox", Name: "Modèle Proxmox", OS: "linux", Role: "endpoint", Kind: "server", Family: family,
@@ -191,10 +211,19 @@ func labCD(r CreateRequest, family, modelUser string) (*plan.VM, []byte, error) 
 			HW: model.Hardware{CPUs: r.CPUs, MemoryMB: r.MemGB * 1024, NICModel: "e1000", MaxNICs: 1},
 		}},
 		Account: model.Account{User: r.User, Password: r.Password},
+		Network: model.NetPlan{Subnets: subnets},
 	}
 	req := model.LabRequest{
 		Name: plan.EnvPrefix + "proxmox", Hypervisor: "proxmox", ShortNets: true,
-		VMs: []model.VMRequest{{Name: r.Name, Template: "proxmox", User: r.User, Password: r.Password}},
+		VMs: []model.VMRequest{{Name: r.Name, Template: "proxmox", User: r.User, Password: r.Password,
+			Subnet: r.Network, IP: r.IP, DHCP: r.AddrMode == "dhcp"}},
+		// Réseau interne : son routeur (pfSense) est géré à part ; adresses des VM déjà présentes réservées
+		RouterExists: r.Network != "",
+	}
+	for net, ips := range r.reserved {
+		for _, ip := range ips {
+			req.Reserved = append(req.Reserved, model.Reservation{Name: "une autre VM du pool", Subnet: net, IP: ip})
+		}
 	}
 	lab, err := plan.Resolve(cat, req, nil)
 	if err != nil {
@@ -240,7 +269,11 @@ func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) 
 	if err != nil {
 		return nil, err
 	}
-	v, iso, err := labCD(r, family, c.Config().ModelUser)
+	cfg := c.Config()
+	if r.Network != "" && !cfg.InternalNet(r.Network) {
+		return nil, fmt.Errorf("réseau %q non relié à un pont de ce serveur : bouton « Réseaux internes »", r.Network)
+	}
+	v, iso, err := labCD(r, family, cfg.ModelUser, cfg.PlanSubnets())
 	if err != nil {
 		return nil, err
 	}
@@ -303,6 +336,9 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		}
 		set.Set(fmt.Sprintf("net%d", i), val)
 	}
+	if v.IP != "" { // adresse fixe notée dans la VM (Notes de Proxmox) : réservée pour les créations suivantes
+		set.Set("description", "VM Factory\n"+pve.NoteIP(r.Network, v.IP))
+	}
 	if err := c.SetConfig(vmid, set); err != nil {
 		return "", kept(err)
 	}
@@ -331,9 +367,11 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		time.Sleep(j.Poll) // l'ancienne adresse ne doit pas être prise pour la nouvelle
 	}
 
+	// DHCP sur un réseau interne : le serveur DHCP (pfSense) peut être absent ou éteint ; on n'attend pas d'adresse
+	dhcpInternal := r.Network != "" && r.AddrMode == "dhcp"
 	step("attente de l'adresse IP (premier démarrage)")
 	var ips []string
-	for time.Now().Before(end) {
+	for !dhcpInternal && time.Now().Before(end) {
 		ips, err = c.AgentIPv4(vmid)
 		if err == nil && len(ips) > 0 {
 			break
@@ -344,7 +382,7 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		}
 		time.Sleep(j.Poll)
 	}
-	if len(ips) == 0 {
+	if !dhcpInternal && len(ips) == 0 {
 		return "", kept(fmt.Errorf("pas d'adresse IP après %s : regardez la console de la VM", j.AgentWait))
 	}
 
@@ -359,6 +397,13 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 			}
 		}
 		time.Sleep(j.Poll)
+	}
+	if dhcpInternal {
+		if got, err := c.AgentIPv4(vmid); err == nil && len(got) > 0 {
+			ips = got
+		} else {
+			ips = []string{"(sans adresse pour l'instant : aucun serveur DHCP n'a répondu sur " + r.Network + ")"}
+		}
 	}
 	if !done {
 		return "", kept(fmt.Errorf("adresse %s obtenue, mais l'agent n'a pas fini sa configuration après %s", ips[0], j.AgentWait))

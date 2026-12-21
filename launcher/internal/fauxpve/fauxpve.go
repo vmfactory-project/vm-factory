@@ -33,6 +33,7 @@ type VM struct {
 	pending  []string          // paquets à mettre à jour (simulés)
 	reboot   bool              // redémarrage demandé après une mise à jour du noyau
 	snaps    []string          // instantanés
+	conf     map[string]string // réglages posés par PUT config (net0, description…)
 	majStart time.Time         // mise à jour détachée en cours (2g.10) : début ; zéro = aucune
 	files    map[string]string // fichiers écrits par l'agent invité (agent/file-write)
 }
@@ -240,7 +241,8 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.backedUp[id]++
 		reply(w, f.addTask("vzdump", id))
 	case p == "/nodes/pve/network":
-		reply(w, []map[string]string{{"iface": "vmbr0"}, {"iface": "vmbr1"}})
+		reply(w, []map[string]string{{"iface": "vmbr0", "comments": "Réseau de la box"}, {"iface": "vmbr1"},
+			{"iface": "lab1", "comments": "Réseau a (labo)"}, {"iface": "lab2", "comments": "Réseau b (labo)"}, {"iface": "lab3"}})
 	case p == "/pools":
 		out := []map[string]string{}
 		for id := range f.pools {
@@ -315,7 +317,22 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		if cd := r.PostForm.Get("ide2"); cd != "" {
 			v.cdrom = cd
 		}
+		if v.conf == nil {
+			v.conf = map[string]string{}
+		}
+		for k := range r.PostForm {
+			v.conf[k] = r.PostForm.Get(k)
+		}
 		reply(w, nil)
+	case what == "config" && r.Method == http.MethodGet:
+		out := map[string]string{"name": v.Name}
+		for k, x := range v.conf {
+			out[k] = x
+		}
+		if v.cdrom != "" {
+			out["ide2"] = v.cdrom
+		}
+		reply(w, out)
 	case what == "status/start" && r.Method == http.MethodPost:
 		v.previous, v.changed = v.Status, now
 		v.Status, v.booted, v.reboot = "running", now, false
@@ -593,4 +610,14 @@ func (f *Fake) AddGuest(v VM) {
 		f.pools[v.Pool] = true
 	}
 	f.vms[v.VMID] = &v
+}
+
+// Conf : réglage d'une VM posé par VM Factory (tests : « net0 », « description »).
+func (f *Fake) Conf(id int, key string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v, ok := f.vms[id]; ok && v.conf != nil {
+		return v.conf[key]
+	}
+	return ""
 }

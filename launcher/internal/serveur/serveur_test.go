@@ -433,7 +433,7 @@ func TestFamily(t *testing.T) {
 // compte choisi « francois » inutilisable car l'agent croyait qu'il existait déjà dans le modèle).
 func TestLabCDAccount(t *testing.T) {
 	r := CreateRequest{Name: "srv-web", CPUs: 1, MemGB: 1, User: "alex", Domain: "maison.internal", Password: "exemple"}
-	v, _, err := labCD(r, "debian", "user")
+	v, _, err := labCD(r, "debian", "user", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestAddRemoveServer(t *testing.T) {
 	w := call(h, "POST", "/api/serveurs/verifier", form(""), tok, true)
 	body := w.Body.String()
 	if w.Code != 200 || !strings.Contains(body, fp) || !strings.Contains(body, `"stockages_vm":["local-lvm"]`) ||
-		!strings.Contains(body, `"ponts":["vmbr0","vmbr1"]`) || strings.Contains(body, "1111-1111") {
+		!strings.Contains(body, `"ponts":["lab1","lab2","lab3","vmbr0","vmbr1"]`) || strings.Contains(body, "1111-1111") {
 		t.Fatalf("vérification : %d %s", w.Code, body)
 	}
 	// Mauvais secret : l'empreinte est lue, l'erreur du jeton est signalée
