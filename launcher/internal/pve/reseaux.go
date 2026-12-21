@@ -9,50 +9,58 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-
-	"vmfactory/launcher/internal/model"
 )
 
-// Réseaux internes sur Proxmox : chaque réseau du plan (lan_server, lan_client, lan_dmz) est relié à un pont ou un
-// VNet qui EXISTE déjà, choisi par l'utilisateur (VM Factory n'en crée aucun). Les VM qui y sont branchées reçoivent
-// une adresse fixe de ce réseau (ou le DHCP) ; la passerelle est celle du routeur du réseau (pfSense).
+// Réseaux internes sur Proxmox : des ponts ou VNets qui EXISTENT déjà (VM Factory n'en crée aucun). Chaque pfSense
+// de VM Factory y branche ses cartes LAN, avec pour chacune un réseau (CIDR), son adresse sur ce réseau et, au plus
+// un par réseau, un serveur DHCP. Plusieurs pfSense peuvent partager un pont (réseau de transit) : même CIDR,
+// adresses différentes. Les VM branchées sur un pont prennent pour passerelle l'un des pfSense qui y sont.
 
-// PlanNets : réseaux internes connus, dans l'ordre du plan (le 1er est le « LAN » de pfSense).
-var PlanNets = []string{"lan_server", "lan_client", "lan_dmz"}
-
-// DefaultSubnets : adressage par défaut, le même que celui du mode local.
-var DefaultSubnets = map[string]model.Subnet{
-	"lan_server": {Name: "lan_server", CIDR: "10.10.10.0/24", Gateway: "10.10.10.1"},
-	"lan_client": {Name: "lan_client", CIDR: "10.10.20.0/24", Gateway: "10.10.20.1"},
-	"lan_dmz":    {Name: "lan_dmz", CIDR: "10.10.30.0/24", Gateway: "10.10.30.1"},
+// PfIface : une carte LAN d'un pfSense (em1, em2… dans l'ordre).
+type PfIface struct {
+	Bridge string `json:"pont"`
+	CIDR   string `json:"cidr"`
+	IP     string `json:"ip"`             // adresse de pfSense sur ce réseau
+	DHCP   string `json:"dhcp,omitempty"` // plage « début-fin » de son serveur DHCP (vide = aucun)
 }
 
-// Subnet : adressage d'un réseau interne (celui du fichier, sinon celui par défaut).
-func (c Config) Subnet(name string) model.Subnet {
-	s := DefaultSubnets[name]
-	if v := strings.Fields(c.Addressing[name]); len(v) == 2 {
-		s.CIDR, s.Gateway = v[0], v[1]
+// PfSense : un pfSense de VM Factory : pont de sa carte WAN (em0) et ses cartes LAN.
+type PfSense struct {
+	WAN    string    `json:"wan"`
+	Ifaces []PfIface `json:"cartes"`
+}
+
+// String : forme du fichier de configuration, « wan=vmbr0;em1=et161a|10.10.10.0/24|10.10.10.1|10.10.10.100-10.10.10.199 ».
+func (p PfSense) String() string {
+	parts := []string{"wan=" + p.WAN}
+	for i, f := range p.Ifaces {
+		parts = append(parts, fmt.Sprintf("em%d=%s|%s|%s|%s", i+1, f.Bridge, f.CIDR, f.IP, f.DHCP))
 	}
-	return s
+	return strings.Join(parts, ";")
 }
 
-// PlanSubnets : adressage de tous les réseaux du plan, dans l'ordre (pour plan.Resolve).
-func (c Config) PlanSubnets() []model.Subnet {
-	out := []model.Subnet{}
-	for _, n := range PlanNets {
-		out = append(out, c.Subnet(n))
-	}
-	return out
-}
-
-// InternalNet : réseau interne choisi pour ce serveur (relié à un pont) ?
-func (c Config) InternalNet(name string) bool {
-	for _, n := range PlanNets {
-		if n == name {
-			return c.Bridges[name] != ""
+// ParsePfSense lit la forme écrite par String.
+func ParsePfSense(s string) (PfSense, error) {
+	var p PfSense
+	for _, part := range strings.Split(s, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			return p, fmt.Errorf("élément illisible « %s »", part)
 		}
+		if k == "wan" {
+			p.WAN = v
+			continue
+		}
+		f := strings.Split(v, "|")
+		if !strings.HasPrefix(k, "em") || len(f) != 4 {
+			return p, fmt.Errorf("carte illisible « %s »", part)
+		}
+		p.Ifaces = append(p.Ifaces, PfIface{Bridge: f[0], CIDR: f[1], IP: f[2], DHCP: f[3]})
 	}
-	return false
+	if p.WAN == "" || len(p.Ifaces) == 0 {
+		return p, fmt.Errorf("pont WAN ou cartes LAN absents")
+	}
+	return p, nil
 }
 
 var reBridge = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,31}$`)

@@ -417,12 +417,12 @@ func TestCreateAndActions(t *testing.T) {
 }
 
 func TestFamily(t *testing.T) {
-	for name, want := range map[string]string{"vmf-debian": "debian", "vmf-alma9": "redhat", "vmf-ubuntu-24": "ubuntu"} {
+	for name, want := range map[string]string{"vmf-debian": "debian", "vmf-alma9": "redhat", "vmf-ubuntu-24": "ubuntu", "vmf-modele-pfsense": "pfsense"} {
 		if got, err := Family(name); err != nil || got != want {
 			t.Errorf("%s : %q %v", name, got, err)
 		}
 	}
-	for _, name := range []string{"vmf-pfsense", "vmf-win2025"} {
+	for _, name := range []string{"vmf-opnsense", "vmf-win2025"} {
 		if _, err := Family(name); err == nil {
 			t.Errorf("%s accepté", name)
 		}

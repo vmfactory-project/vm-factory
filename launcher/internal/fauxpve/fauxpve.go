@@ -9,8 +9,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,6 +78,7 @@ type Fake struct {
 	hidden       map[int]bool
 	backedUp     map[int]int // numéros pris par des VM invisibles pour le jeton (cas réel : VM hors pool)
 	isos         map[string]int
+	isoData      map[string][]byte // contenu des CD envoyés (pfSense : config.xml et lab.env y sont lisibles)
 	tasks        []task
 	start        time.Time
 	user         string
@@ -280,6 +283,16 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			name = r.MultipartForm.File["filename"][0].Filename
 		}
 		f.isos[name] = 1
+		if r.MultipartForm != nil && len(r.MultipartForm.File["filename"]) > 0 {
+			if fh, err := r.MultipartForm.File["filename"][0].Open(); err == nil {
+				data, _ := io.ReadAll(fh)
+				fh.Close()
+				if f.isoData == nil {
+					f.isoData = map[string][]byte{}
+				}
+				f.isoData[name] = data
+			}
+		}
 		reply(w, f.addTask("imgcopy", 0))
 	case strings.HasPrefix(p, "/nodes/pve/storage/local/content/") && r.Method == http.MethodDelete:
 		name := strings.TrimPrefix(p, "/nodes/pve/storage/local/content/local:iso/")
@@ -362,10 +375,15 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 			fail(w, 500, "QEMU guest agent is not running")
 			return
 		}
-		reply(w, map[string]interface{}{"result": []map[string]interface{}{
+		ifs := []map[string]interface{}{
 			{"name": "lo", "ip-addresses": []map[string]string{{"ip-address": "127.0.0.1", "ip-address-type": "ipv4"}}},
 			{"name": "ens18", "ip-addresses": []map[string]string{{"ip-address": fmt.Sprintf("192.0.2.%d", 50+id-8000), "ip-address-type": "ipv4"}}},
-		}})
+		}
+		// pfSense configuré (instance installée et redémarré depuis) : adresses de ses LAN, d'après son config.xml
+		if _, lan := f.pfState(v); lan != "" && now.Sub(v.booted) >= f.AgentDone {
+			ifs = append(ifs, map[string]interface{}{"name": "em1", "ip-addresses": []map[string]string{{"ip-address": lan, "ip-address-type": "ipv4"}}})
+		}
+		reply(w, map[string]interface{}{"result": ifs})
 	// --- mise à jour (2d.4) : comme sur Proxmox VE 9, lancer une commande exige VM.GuestAgent.Unrestricted,
 	// que seul le jeton de mise à jour possède ; l'instantané exige VM.Snapshot (idem).
 	case strings.HasPrefix(what, "agent/") && (v.Status != "running" || now.Sub(v.booted) < f.AgentIP):
@@ -494,6 +512,14 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 	case what == "agent/file-read":
 		if v.Status != "running" || now.Sub(v.booted) < f.AgentIP {
 			fail(w, 500, "QEMU guest agent is not running")
+			return
+		}
+		if r.Form.Get("file") == "/var/db/labinit/instance-id" { // pfSense : écrit par labinit.sh une fois config.xml installé
+			if id, _ := f.pfState(v); id != "" && now.Sub(v.booted) >= f.AgentDone {
+				reply(w, map[string]interface{}{"content": id + "\n"})
+			} else {
+				fail(w, 500, "guest-file-open failed: No such file or directory")
+			}
 			return
 		}
 		log := "lab-init : démarrage\n"
@@ -636,4 +662,26 @@ func (f *Fake) Remove(id int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.vms, id)
+}
+
+var (
+	reFakeInstance = regexp.MustCompile(`LAB_INSTANCE_ID='?([0-9a-f]+)`)
+	reFakeLan      = regexp.MustCompile(`(?s)<lan>.*?<ipaddr>([0-9.]+)</ipaddr>`)
+)
+
+// pfState : réglages de pfSense reçus (agent invité ou CD) : identifiant d'instance et adresse LAN (vides sinon).
+func (f *Fake) pfState(v *VM) (instance, lan string) {
+	var src []byte
+	if env, ok := v.files["/var/db/labinit/incoming.lab.env"]; ok {
+		src = []byte(env + v.files["/var/db/labinit/incoming.config.xml"])
+	} else if i := strings.Index(v.cdrom, ":iso/"); i >= 0 {
+		src = f.isoData[strings.SplitN(v.cdrom[i+5:], ",", 2)[0]]
+	}
+	if m := reFakeInstance.FindSubmatch(src); m != nil {
+		instance = string(m[1])
+	}
+	if m := reFakeLan.FindSubmatch(src); m != nil {
+		lan = string(m[1])
+	}
+	return instance, lan
 }

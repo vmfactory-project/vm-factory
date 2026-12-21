@@ -592,7 +592,63 @@
 "Il installe l'agent invité QEMU et l'agent VM Factory, puis efface les traces de l'installation.": "It installs the QEMU guest agent and the VM Factory agent, then erases the installation traces.",
 ". Son nom doit contenir": ". Its name must contain",
 "Système du modèle": "Template system",
-"Internet": "Internet"
+"Internet": "Internet",
+"Partition Scheme": "Partition Scheme",
+"(DOS Partitions), adapté au BIOS SeaBIOS ; puis « Finish » et « Commit »": "(DOS Partitions), suited to the SeaBIOS BIOS; then “Finish” and “Commit”",
+"Facultatif, pour pouvoir coller les commandes": "Optional, to be able to paste the commands",
+": connexion SSH depuis votre PC. Menu de la console :": ": SSH connection from your PC. Console menu:",
+"(Enable Secure Shell) →": "(Enable Secure Shell) →",
+"; puis": "; then",
+"(Shell) et": "(Shell) and",
+"(pare-feu coupé jusqu'au prochain redémarrage : seulement le temps de la préparation). Depuis votre PC :": "(firewall off until the next reboot: only during the preparation). From your PC:",
+", mot de passe": ", password",
+", puis": ", then",
+". Si la connexion échoue, votre PC ne joint pas le réseau du WAN : restez dans la console.": ". If the connection fails, your PC cannot reach the WAN network: stay in the console.",
+"Clavier QWERTY dans la console": "QWERTY keyboard in the console",
+"(l'installation ne propose pas toujours le français) : sur un clavier AZERTY, tapez les chiffres": "(the installer does not always offer French): on an AZERTY keyboard, type digits",
+"sans Maj": "without Shift",
+"(touches": "(keys",
+"…) et le tiret": "…) and the dash",
+"avec la touche": "with the key",
+". Pour passer la console en AZERTY jusqu'au prochain redémarrage : Shell (": ". To switch the console to AZERTY until the next reboot: Shell (",
+") puis": ") then",
+". En SSH, le problème n'existe pas.": ". Over SSH, the problem does not exist.",
+"Si votre PC ne joint pas le réseau du WAN (travail à distance), passez par le nœud Proxmox si vous y avez un compte SSH :": "If your PC cannot reach the WAN network (remote work), go through the Proxmox node if you have an SSH account there:",
+". Sinon, restez dans la console.": ". Otherwise, stay in the console.",
+", dans la console seulement (en SSH, cette commande échoue, et le clavier de votre PC est déjà le bon).": ", in the console only (over SSH this command fails, and your PC keyboard is already the right one).",
+"Pare-feu pfSense": "pfSense firewall",
+"Réseaux internes reliés à pfSense (WAN :": "Internal networks linked to pfSense (WAN:",
+"Le premier réseau coché (ordre ci-dessus) porte l'interface web de pfSense. Serveur DHCP facultatif : choisissez une plage qui ne contient pas les adresses fixes des VM (VM Factory les attribue à partir de .10).": "The first ticked network (order above) carries the pfSense web interface. Optional DHCP server: choose a range that does not contain the VMs' fixed addresses (VM Factory assigns them from .10).",
+"Mot de passe du compte « admin » de pfSense (choisi par vous)": "pfSense “admin” account password (chosen by you)",
+"Installer pfSense": "Install pfSense",
+"Allumé": "On",
+"Éteint": "Off",
+"sans DHCP": "no DHCP",
+"Cochez au moins un réseau interne pour pfSense.": "Tick at least one internal network for pfSense.",
+"Relié au pfSense de VM Factory : supprimez pfSense pour changer ce réseau.": "Linked to the VM Factory pfSense: delete pfSense to change this network.",
+"DHCP : indisponible (aucun serveur DHCP de pfSense sur ce réseau)": "DHCP: unavailable (no pfSense DHCP server on this network)",
+"Aucun réseau interne relié : cliquez d'abord sur « Réseaux internes… » (lien de « Créer une VM » pour les autres modèles) et reliez au moins un réseau.": "No internal network linked: first click “Internal networks…” (link of “Create a VM” for other templates) and link at least one network.",
+"Interface web :": "Web interface:",
+"DHCP": "DHCP",
+"Carte WAN (em0) : pont": "WAN card (em0): bridge",
+"Cartes LAN (em1, em2, em3) : pont, réseau, adresse de pfSense, serveur DHCP facultatif": "LAN cards (em1, em2, em3): bridge, network, pfSense address, optional DHCP server",
+"+ Ajouter une carte": "+ Add a card",
+"La carte em1 porte l'interface web de pfSense. Un pont peut être partagé avec un autre pfSense (réseau de transit) : même réseau, adresse différente, un seul serveur DHCP par réseau. Choisissez des ponts": "Card em1 carries the pfSense web interface. A bridge can be shared with another pfSense (transit network): same network, different address, one DHCP server per network. Choose",
+"isolés": "isolated",
+"(sans DHCP de votre box ni d'un tiers).": "bridges (no DHCP from your router or anyone else).",
+"ponts des pfSense de VM Factory": "bridges of the VM Factory pfSense",
+"Nommer ce pont": "Name this bridge",
+"Pont": "Bridge",
+"Adresse de pfSense": "pfSense address",
+"aucun pfSense": "no pfSense",
+"Aucun réseau interne : ils apparaissent quand un pfSense y branche une carte.": "No internal network: they appear when a pfSense plugs a card into them.",
+"Indiquez le pont de la carte WAN.": "Enter the WAN card bridge.",
+"Ajoutez au moins une carte LAN.": "Add at least one LAN card.",
+"Retirer cette carte": "Remove this card",
+"pont (ex. vmbr1)": "bridge (e.g. vmbr1)",
+"nom lisible (ex. transit)": "readable name (e.g. transit)",
+"Pont à nommer": "Bridge to name",
+"Nom lisible du pont": "Readable bridge name"
 },
 "patterns": [
 [
@@ -1048,6 +1104,161 @@
 [
 "^(\\S+) est l'adresse de la passerelle \\(pfSense\\) : choisissez-en une autre\\.$",
 "$1 is the gateway (pfSense) address: choose another one.",
+""
+],
+[
+"^DHCP \\(serveur de pfSense : (\\S+) à (\\S+)\\)$",
+"DHCP (pfSense server: $1 to $2)",
+""
+],
+[
+"^DHCP : (\\S+) à (\\S+)$",
+"DHCP: $1 to $2",
+""
+],
+[
+"^WAN \\((\\S+)\\) : (.+)$",
+"WAN ($1): $2",
+""
+],
+[
+"^depuis une VM de (\\S+) \\(compte admin\\)\\.$",
+"from a VM on $1 (admin account).",
+""
+],
+[
+"^ — un pfSense existe déjà sur ce serveur$",
+" — a pfSense already exists on this server",
+""
+],
+[
+"^(\\S+) : plage DHCP « début-fin » avec deux adresses du réseau (\\S+)\\.$",
+"$1: DHCP range “start-end” with two addresses of network $2.",
+""
+],
+[
+"^(\\S+) : le début de la plage DHCP est après la fin\\.$",
+"$1: the DHCP range start is after its end.",
+""
+],
+[
+"^(\\S+) : la plage DHCP contient l'adresse de pfSense \\((\\S+)\\)\\.$",
+"$1: the DHCP range contains pfSense's address ($2).",
+""
+],
+[
+"^pfSense (\\d+) prêt : interface web (\\S+) \\(depuis (\\S+)\\), compte admin(.*)$",
+"pfSense $1 ready: web interface $2 (from $3), admin account$4",
+""
+],
+[
+"^aucun serveur DHCP de pfSense sur (\\S+) : choisissez une adresse fixe$",
+"no pfSense DHCP server on $1: choose a static address",
+""
+],
+[
+"^un pfSense existe déjà sur ce serveur \\((.+)\\) : un seul par serveur$",
+"a pfSense already exists on this server ($1): only one per server",
+""
+],
+[
+"^(\\S+) est relié au pfSense de VM Factory : supprimez d'abord pfSense pour changer ce réseau$",
+"$1 is linked to the VM Factory pfSense: delete pfSense first to change this network",
+""
+],
+[
+"^(\\d+) pfSense$",
+"$1 pfSense",
+""
+],
+[
+"^Allumé · VM (\\d+)$",
+"On · VM $1",
+""
+],
+[
+"^Éteint · VM (\\d+)$",
+"Off · VM $1",
+""
+],
+[
+"^WAN em0 — (.+) : (.+)$",
+"WAN em0 — $1: $2",
+""
+],
+[
+"^ — (.+) · (\\S+) · partagé$",
+" — $1 · $2 · shared",
+""
+],
+[
+"^depuis une VM de (.+) \\(compte admin\\)\\.$",
+"from a VM on $1 (admin account).",
+""
+],
+[
+"^(em\\d) : indiquez le pont\\.$",
+"$1: enter the bridge.",
+""
+],
+[
+"^(em\\d) : c'est aussi le pont du WAN\\.$",
+"$1: it is also the WAN bridge.",
+""
+],
+[
+"^(em\\d) : pont déjà utilisé par une autre carte\\.$",
+"$1: bridge already used by another card.",
+""
+],
+[
+"^(em\\d) : réseau invalide \\(ex\\. 10\\.10\\.10\\.0/24\\)\\.$",
+"$1: invalid network (e.g. 10.10.10.0/24).",
+""
+],
+[
+"^(em\\d) : l'adresse de pfSense doit être dans (\\S+)\\.$",
+"$1: the pfSense address must be in $2.",
+""
+],
+[
+"^(em\\d) : plage DHCP « début-fin » dans (\\S+)\\.$",
+"$1: DHCP range “start-end” in $2.",
+""
+],
+[
+"^(em\\d) : le début de la plage DHCP est après la fin\\.$",
+"$1: the DHCP range start is after its end.",
+""
+],
+[
+"^(em\\d) : la plage DHCP contient l'adresse de pfSense\\.$",
+"$1: the DHCP range contains the pfSense address.",
+""
+],
+[
+"^(\\S+) est l'adresse de (\\S+) \\(pfSense\\) : choisissez-en une autre\\.$",
+"$1 is the address of $2 (pfSense): choose another one.",
+""
+],
+[
+"^Réseau (\\S+), passerelle (\\S*)\\. L'adresse fixe est notée dans la VM \\(Notes de Proxmox\\) pour ne pas être redonnée\\.$",
+"Network $1, gateway $2. The fixed address is noted in the VM (Proxmox Notes) so it is not given again.",
+""
+],
+[
+"^DHCP \\(serveur de (\\S+) : (\\S+) à (\\S+)\\)$",
+"DHCP ($1 server: $2 to $3)",
+""
+],
+[
+"^aucun pfSense de VM Factory sur le réseau (\\S+) : installez d'abord un pfSense relié à ce pont$",
+"no VM Factory pfSense on network $1: first install a pfSense linked to this bridge",
+""
+],
+[
+"^réseau (\\S+) : choisissez la passerelle parmi ses pfSense$",
+"network $1: choose the gateway among its pfSense",
 ""
 ]
 ]

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -497,7 +496,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 		"vms":           vms,
 		"hors_plage":    outside,
 		"modeles":       models,
-		"reseaux":       internalNets(cfg),
+		"reseaux":       internalNets(cfg, guests),
+		"pfsense":       pfSenseTabs(cfg, guests, ips),
 		"pools_modeles": map[string]interface{}{"choisis": modelPools(cfg), "visibles": sortedKeys(otherPools)},
 		"taches":        tasks,
 		"erreurs":       errs,
@@ -554,6 +554,20 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 	if req.Network != "" {
 		req.reserved = s.takenIPs(p)
 	}
+	id := p.ID
+	req.onRouter = func(vmid int, pf pve.PfSense) { // pfSense prêt : noté dans le fichier du serveur
+		if q, ok := s.find(id); ok {
+			cfg := q.Client.Config()
+			keep := map[int]pve.PfSense{vmid: pf}
+			if guests, err := q.Client.Guests(); err == nil { // pfSense supprimés entre-temps : oubliés
+				for g := range livePfSenses(cfg, guests) {
+					keep[g] = cfg.PfSenses[g]
+				}
+			}
+			cfg.PfSenses = keep
+			_, _ = s.storeConfig(id, cfg)
+		}
+	}
 	job, err := s.Jobs.Create(p, account, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -562,14 +576,14 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 	writeJSON(w, job)
 }
 
-// takenIPs : adresses déjà prises sur les réseaux internes du serveur, par réseau : adresses fixes notées dans les VM
-// du pool (même éteintes) et adresses vues par l'agent invité (cache du tableau de bord).
+// takenIPs : adresses déjà prises sur les réseaux internes du serveur, par pont : adresses fixes notées dans les VM
+// du pool (même éteintes) et adresses vues par l'agent invité (cache du tableau de bord) dans le réseau du pont.
 func (s *Server) takenIPs(p Proxmox) map[string][]string {
 	c := p.Client
 	cfg := c.Config()
 	guests, err := c.Guests()
 	if err != nil {
-		return nil
+		return map[string][]string{}
 	}
 	var ids []int
 	for _, g := range guests {
@@ -577,7 +591,14 @@ func (s *Server) takenIPs(p Proxmox) map[string][]string {
 			ids = append(ids, g.VMID)
 		}
 	}
-	out := c.NotedIPs(ids)
+	out := map[string][]string{}
+	for net, ips := range c.NotedIPs(ids) {
+		if b := cfg.Bridges[net]; b != "" { // notes des versions 2i.1 à 2i.6 : nom du réseau du plan
+			net = b
+		}
+		out[net] = append(out[net], ips...)
+	}
+	nets := internalNets(cfg, guests)
 	ipCacheMu.Lock()
 	defer ipCacheMu.Unlock()
 	for key, e := range ipCache {
@@ -585,13 +606,9 @@ func (s *Server) takenIPs(p Proxmox) map[string][]string {
 			continue
 		}
 		for _, ip := range e.ips {
-			a, err := netip.ParseAddr(ip)
-			if err != nil {
-				continue
-			}
-			for _, sn := range cfg.PlanSubnets() {
-				if pfx, err := netip.ParsePrefix(sn.CIDR); err == nil && pfx.Contains(a) {
-					out[sn.Name] = append(out[sn.Name], ip)
+			for _, n := range nets {
+				if n.CIDR != "" && inCIDR(ip, n.CIDR) {
+					out[n.Bridge] = append(out[n.Bridge], ip)
 				}
 			}
 		}

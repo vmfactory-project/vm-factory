@@ -1,0 +1,167 @@
+package serveur
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"vmfactory/launcher/internal/fauxpve"
+	"vmfactory/launcher/internal/pve"
+)
+
+// TestPfSense : plusieurs pfSense (par CD, puis par l'agent invité pour un compte sans envoi d'ISO), réseau partagé
+// entre deux pfSense, garde-fous (adresse, réseau, DHCP), onglets du tableau de bord, VM derrière un pfSense choisi.
+func TestPfSense(t *testing.T) {
+	for _, level := range []string{"", "perso"} {
+		t.Run("niveau-"+level, func(t *testing.T) { pfsenseCase(t, level) })
+	}
+}
+
+func pfsenseCase(t *testing.T, level string) {
+	fake := fauxpve.New("vmfactory@pve!demo", "00000000-0000-0000-0000-000000000000")
+	fake.Lag, fake.AgentIP, fake.AgentDone = 0, 0, 0
+	if level != "" {
+		fake.SetLevel(level)
+	}
+	ts := httptest.NewUnstartedServer(fake)
+	ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+	ts.StartTLS()
+	defer ts.Close()
+	dir := t.TempDir()
+	_ = EnsureDataDir(dir)
+	proj := t.TempDir() // dossier du projet : l'agent Linux y est lu pour la création par l'agent invité
+	_ = os.MkdirAll(filepath.Join(proj, "agents", "linux"), 0o755)
+	_ = os.WriteFile(filepath.Join(proj, "agents", "linux", "lab-init.sh"), []byte("#!/bin/bash\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(proj, "tools", "model"), 0o755)
+	_ = os.WriteFile(filepath.Join(proj, "tools", "model", "preparer.sh"), []byte("#!/bin/bash\n"), 0o644)
+	cfg := pve.Config{Name: "Démo", URL: ts.URL, Node: "pve", Pool: "vmfactory", ISOStorage: "local", VMStorage: "local-lvm",
+		TokenID: "vmfactory@pve!demo", TokenSecret: "00000000-0000-0000-0000-000000000000",
+		Fingerprint: pve.Fingerprint(ts.Certificate().Raw), WANBridge: "vmbr0", VMIDMin: 8000, VMIDMax: 8999}
+	cfg.SetDefaults()
+	file := filepath.Join(dir, "serveurs", "demo.toml")
+	if err := pve.WriteConfig(file, cfg); err != nil {
+		t.Fatal(err)
+	}
+	acc, _ := OpenAccounts(dir)
+	jobs := NewJobs()
+	jobs.Poll, jobs.AgentWait = 5*time.Millisecond, 5*time.Second
+	s := &Server{Accounts: acc, Sessions: NewSessions(time.Hour, 24*time.Hour), Jobs: jobs, Version: "test", DataDir: dir, NoLogin: true,
+		ProjectDir: proj, Servers: []Proxmox{{ID: "demo", Client: pve.New(cfg)}}}
+	h := s.Handler()
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = "127.0.0.1:8443"
+		r.Header.Set("X-VMF", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	wait := func(w *httptest.ResponseRecorder) Job {
+		if w.Code != 200 {
+			t.Fatalf("création : %d %s", w.Code, w.Body.String())
+		}
+		var j Job
+		_ = json.Unmarshal(w.Body.Bytes(), &j)
+		for i := 0; i < 1000; i++ {
+			for _, x := range s.Jobs.Snapshot("demo") {
+				if x.ID == j.ID && x.State != "en_cours" {
+					return x
+				}
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("création : pas terminée")
+		return Job{}
+	}
+	pf := func(name, wan, cartes string) string {
+		return `{"srv":"demo","modele":9002,"nom":"` + name + `","cpu":2,"memoire":1,"domaine":"maison.internal","motDePasse":"exemple",` +
+			`"pf_wan":"` + wan + `","pf_cartes":[` + cartes + `]}`
+	}
+	card := func(bridge, cidr, ip, dhcp string) string {
+		return `{"pont":"` + bridge + `","cidr":"` + cidr + `","ip":"` + ip + `","dhcp":"` + dhcp + `"}`
+	}
+	refuse := func(body, want string) {
+		t.Helper()
+		if w := call("POST", "/api/vm/creer", body); w.Code != 400 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("attendu un refus « %s » : %d %s", want, w.Code, w.Body.String())
+		}
+	}
+	// Garde-fous d'un premier pfSense
+	refuse(pf("pfa", "", ""), "au moins une carte")
+	refuse(pf("pfa", "", card("vmbr0", "10.10.10.0/24", "10.10.10.1", "")), "pont du WAN")
+	refuse(pf("pfa", "", card("lab1", "10.10.10.0/24", "10.10.10.1", "")+","+card("lab1", "10.10.20.0/24", "10.10.20.1", "")), "autre carte")
+	refuse(pf("pfa", "", card("lab1", "10.10.10.5/24", "10.10.10.1", "")), "adresse du réseau")
+	refuse(pf("pfa", "", card("lab1", "10.10.10.0/24", "10.10.10.1", "10.10.30.5-10.10.30.9")), "plage DHCP")
+
+	a := wait(call("POST", "/api/vm/creer", pf("pfa", "", card("lab1", "10.10.10.0/24", "10.10.10.1", "")+","+
+		card("lab2", "10.10.20.0/24", "10.10.20.1", "10.10.20.100-10.10.20.199"))))
+	if a.State != "ok" || !strings.Contains(a.Message, "https://10.10.10.1") {
+		t.Fatalf("pfSense A : %+v", a)
+	}
+	for i, want := range []string{"vmbr0", "lab1", "lab2"} {
+		if got := fake.Conf(a.VMID, "net"+string(rune('0'+i))); got != "e1000,bridge="+want {
+			t.Fatalf("A : net%d = %q, attendu %s", i, got, want)
+		}
+	}
+	if level == "perso" && len(fake.ISOs()) != 0 {
+		t.Fatalf("CD utilisé sans droit d'envoi : %v", fake.ISOs())
+	}
+	// Deuxième pfSense partageant lab2 (réseau de transit), WAN derrière A (lab1)
+	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.1", "")), "déjà celle de")
+	refuse(pf("pfb", "lab1", card("lab2", "10.10.99.0/24", "10.10.99.1", "")), "même réseau obligatoire")
+	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.2", "10.10.20.50-10.10.20.60")), "un seul serveur DHCP")
+	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.150", "")), "plage DHCP de")
+	b := wait(call("POST", "/api/vm/creer", pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.2", "")+","+card("lab3", "10.10.30.0/24", "10.10.30.1", ""))))
+	if b.State != "ok" || fake.Conf(b.VMID, "net0") != "e1000,bridge=lab1" {
+		t.Fatalf("pfSense B : %+v %q", b, fake.Conf(b.VMID, "net0"))
+	}
+	back, _ := pve.LoadConfig(file)
+	if len(back.PfSenses) != 2 || back.PfSenses[b.VMID].Ifaces[0].IP != "10.10.20.2" || back.PfSenses[a.VMID].Ifaces[1].DHCP == "" {
+		t.Fatalf("pfSense non enregistrés : %+v", back.PfSenses)
+	}
+	// Nom lisible d'un pont
+	if w := call("POST", "/api/serveurs/reseaux", `{"srv":"demo","pont":"lab2","nom":"transit"}`); w.Code != 200 {
+		t.Fatalf("nom de pont : %d %s", w.Code, w.Body.String())
+	}
+	var d struct {
+		Pf   []pfTab  `json:"pfsense"`
+		Nets []netRow `json:"reseaux"`
+	}
+	_ = json.Unmarshal(call("GET", "/api/tableau?srv=demo", "").Body.Bytes(), &d)
+	if len(d.Pf) != 2 || len(d.Pf[0].Shared) != 1 || d.Pf[0].Shared[0] != "lab2" {
+		t.Fatalf("onglets : %+v", d.Pf)
+	}
+	var lab2 netRow
+	for _, n := range d.Nets {
+		if n.Bridge == "lab2" {
+			lab2 = n
+		}
+	}
+	if lab2.Label != "transit" || len(lab2.Routers) != 2 || lab2.CIDR != "10.10.20.0/24" {
+		t.Fatalf("réseau lab2 : %+v", lab2)
+	}
+	// VM derrière un pfSense : passerelle à choisir sur un réseau partagé ; DHCP seulement là où il existe
+	linux := func(name, net, gw, mode string) string {
+		return `{"srv":"demo","modele":9001,"nom":"` + name + `","cpu":1,"memoire":1,"compte":"alex","domaine":"maison.internal","motDePasse":"exemple",` +
+			`"reseau":"` + net + `","passerelle":"` + gw + `","adresse":"` + mode + `"}`
+	}
+	refuse(linux("srv-a", "lab2", "", "auto"), "passerelle")
+	refuse(linux("srv-a", "vmbr1", "", "auto"), "aucun pfSense")
+	refuse(linux("srv-a", "lab3", "", "dhcp"), "aucun serveur DHCP")
+	v1 := wait(call("POST", "/api/vm/creer", linux("srv-a", "lab2", "10.10.20.2", "auto")))
+	if v1.State != "ok" || fake.Conf(v1.VMID, "net0") != "e1000,bridge=lab2" || !strings.Contains(fake.Conf(v1.VMID, "description"), "vmf-ip: lab2 10.10.20.10") {
+		t.Fatalf("VM derrière B : %+v %q %q", v1, fake.Conf(v1.VMID, "net0"), fake.Conf(v1.VMID, "description"))
+	}
+	if v2 := wait(call("POST", "/api/vm/creer", linux("cli-a", "lab2", "10.10.20.1", "dhcp"))); v2.State != "ok" {
+		t.Fatalf("VM en DHCP derrière A : %+v", v2)
+	}
+	if v3 := wait(call("POST", "/api/vm/creer", linux("srv-b", "lab3", "", "auto"))); v3.State != "ok" || !strings.Contains(fake.Conf(v3.VMID, "description"), "10.10.30.10") {
+		t.Fatalf("VM sur lab3 : %+v", v3)
+	}
+}

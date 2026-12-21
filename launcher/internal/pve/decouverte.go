@@ -217,6 +217,16 @@ func WriteConfig(path string, c Config) error {
 	if len(c.ModelPools) > 0 {
 		line("pools_modeles", strings.Join(c.ModelPools, ","))
 	}
+	if len(c.PfSenses) > 0 {
+		ids := make([]int, 0, len(c.PfSenses))
+		for id := range c.PfSenses {
+			ids = append(ids, id)
+		}
+		sort.Ints(ids)
+		for _, id := range ids {
+			line("pfsense_"+strconv.Itoa(id), c.PfSenses[id].String())
+		}
+	}
 	if len(c.Bridges) > 0 {
 		keys := make([]string, 0, len(c.Bridges))
 		for k := range c.Bridges {
@@ -226,6 +236,17 @@ func WriteConfig(path string, c Config) error {
 		b.WriteString("\n[reseaux]\n")
 		for _, k := range keys {
 			line(k, c.Bridges[k])
+		}
+	}
+	if len(c.BridgeNames) > 0 {
+		keys := make([]string, 0, len(c.BridgeNames))
+		for k := range c.BridgeNames {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		b.WriteString("\n[ponts]\n")
+		for _, k := range keys {
+			line(k, c.BridgeNames[k])
 		}
 	}
 	if len(c.Addressing) > 0 {

@@ -94,7 +94,7 @@ func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, _ string) {
 	busy := s.Jobs.Busy(p.ID)
 	vms := []majVM{}
 	for _, g := range guests {
-		if g.Pool != cfg.Pool || g.Template == 1 || !cfg.InScope(g.VMID) || !p.Client.OnNode(g) {
+		if g.Pool != cfg.Pool || g.Template == 1 || !cfg.InScope(g.VMID) || !p.Client.OnNode(g) || isPfSense(cfg, g.VMID) {
 			continue
 		}
 		v := majVM{VMID: g.VMID, Name: g.Name, Status: g.Status, Busy: busy[g.VMID]}

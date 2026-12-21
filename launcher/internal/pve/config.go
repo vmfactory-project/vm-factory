@@ -56,6 +56,43 @@ type Config struct {
 	// ModelPools : pools supplémentaires où chercher des MODÈLES (clé pools_modeles, « tpl,commun »). Les VM créées
 	// restent dans Pool ; VM Factory ne touche à rien d'autre dans ces pools.
 	ModelPools []string
+	// PfSenses : pfSense créés par VM Factory sur ce serveur, par numéro de VM (clés pfsense_<numéro>, voir PfSense).
+	PfSenses map[int]PfSense
+	// BridgeNames : noms lisibles donnés aux ponts dans la page (section [ponts], « et161a = "transit" »).
+	BridgeNames map[string]string
+	legacyPf    struct {
+		vm   int
+		nets []string
+		dhcp map[string]string
+	}
+}
+
+// legacyPfSense : convertit le pfSense unique des versions 2i.6 (pfsense_vm, pfsense_reseaux, pfsense_dhcp,
+// réseaux [reseaux]/[adressage]) en entrée de PfSenses.
+func (c *Config) legacyPfSense() {
+	if c.legacyPf.vm == 0 {
+		return
+	}
+	defaults := map[string][2]string{"lan_server": {"10.10.10.0/24", "10.10.10.1"}, "lan_client": {"10.10.20.0/24", "10.10.20.1"}, "lan_dmz": {"10.10.30.0/24", "10.10.30.1"}}
+	p := PfSense{WAN: c.WANBridge}
+	for _, n := range c.legacyPf.nets {
+		a := defaults[n]
+		if f := strings.Fields(c.Addressing[n]); len(f) == 2 {
+			a = [2]string{f[0], f[1]}
+		}
+		if c.Bridges[n] != "" {
+			p.Ifaces = append(p.Ifaces, PfIface{Bridge: c.Bridges[n], CIDR: a[0], IP: a[1], DHCP: c.legacyPf.dhcp[n]})
+		}
+	}
+	if len(p.Ifaces) > 0 {
+		if c.PfSenses == nil {
+			c.PfSenses = map[int]PfSense{}
+		}
+		if _, ok := c.PfSenses[c.legacyPf.vm]; !ok {
+			c.PfSenses[c.legacyPf.vm] = p
+		}
+	}
+	c.legacyPf.vm = 0
 }
 
 // IsModelPool : modèles acceptés depuis ce pool (pool principal ou pool de modèles ajouté).
@@ -95,7 +132,7 @@ func LoadConfig(path string) (Config, error) {
 	}
 	defer f.Close()
 
-	cfg := Config{Bridges: map[string]string{}, Addressing: map[string]string{}}
+	cfg := Config{Bridges: map[string]string{}, Addressing: map[string]string{}, BridgeNames: map[string]string{}}
 	section := ""
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {
@@ -124,8 +161,12 @@ func LoadConfig(path string) (Config, error) {
 			cfg.Addressing[key] = val
 			continue
 		}
+		if section == "ponts" { // pont -> nom lisible
+			cfg.BridgeNames[key] = val
+			continue
+		}
 		if section != "" {
-			return Config{}, fmt.Errorf("%s, ligne %d : section [%s] inconnue (seules [reseaux] et [adressage] existent)", path, n, section)
+			return Config{}, fmt.Errorf("%s, ligne %d : section [%s] inconnue (seules [reseaux], [adressage] et [ponts] existent)", path, n, section)
 		}
 		if err := cfg.set(key, val, isText); err != nil {
 			return Config{}, fmt.Errorf("%s, ligne %d : %w", path, n, err)
@@ -134,6 +175,7 @@ func LoadConfig(path string) (Config, error) {
 	if err := sc.Err(); err != nil {
 		return Config{}, err
 	}
+	cfg.legacyPfSense()
 	if cfg.ModelUser == "" {
 		// Fichier écrit avant l'étape 2b.4 (sans compte_modele) : ses modèles ont été préparés avec l'ancien
 		// compte par défaut « labo ». Les serveurs ajoutés depuis la page ont toujours la clé compte_modele.
@@ -196,6 +238,45 @@ func (c *Config) set(key, val string, isText bool) error {
 				c.ModelPools = append(c.ModelPools, f)
 			}
 		}
+		return nil
+	}
+	switch key { // pfSense unique des versions 2i.6 : converti à la fin de la lecture (legacyPfSense)
+	case "pfsense_vm":
+		n, err := strconv.Atoi(val)
+		if err != nil {
+			return fmt.Errorf("%s : nombre attendu", key)
+		}
+		c.legacyPf.vm = n
+		return nil
+	case "pfsense_reseaux", "pfsense_dhcp":
+		for _, f := range strings.Split(val, ",") {
+			if f = strings.TrimSpace(f); f == "" {
+				continue
+			}
+			if key == "pfsense_reseaux" {
+				c.legacyPf.nets = append(c.legacyPf.nets, f)
+			} else if n, rng, ok := strings.Cut(f, ":"); ok {
+				if c.legacyPf.dhcp == nil {
+					c.legacyPf.dhcp = map[string]string{}
+				}
+				c.legacyPf.dhcp[n] = rng
+			}
+		}
+		return nil
+	}
+	if strings.HasPrefix(key, "pfsense_") { // pfSense de VM Factory : pfsense_<numéro> = "wan=…;em1=…"
+		id, err := strconv.Atoi(strings.TrimPrefix(key, "pfsense_"))
+		if err != nil || !isText {
+			return fmt.Errorf("%s : pfsense_<numéro> = \"wan=<pont>;em1=<pont>|<réseau>|<adresse>|<plage DHCP>\" attendu", key)
+		}
+		p, err := ParsePfSense(val)
+		if err != nil {
+			return fmt.Errorf("%s : %w", key, err)
+		}
+		if c.PfSenses == nil {
+			c.PfSenses = map[int]PfSense{}
+		}
+		c.PfSenses[id] = p
 		return nil
 	}
 	if key == "lecture_seule" {

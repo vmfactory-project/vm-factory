@@ -127,13 +127,22 @@ type CreateRequest struct {
 	User     string `json:"compte"`
 	Domain   string `json:"domaine"` // domaine du réseau de la VM (nom complet : <nom>.<domaine>), ex. maison.internal
 	Password string `json:"motDePasse"`
-	// Network : réseau interne du plan (lan_server…) relié à un pont du serveur ; vide = réseau de la box.
+	// Network : pont d'un réseau interne (où se trouve au moins un pfSense de VM Factory) ; vide = réseau de la box.
+	// Gateway : adresse du pfSense choisi comme passerelle sur ce réseau (vide : le seul pfSense du réseau).
 	// AddrMode : « auto » (adresse fixe choisie par VM Factory), « fixe » (IP donnée) ou « dhcp ».
 	Network  string `json:"reseau,omitempty"`
+	Gateway  string `json:"passerelle,omitempty"`
 	AddrMode string `json:"adresse,omitempty"`
 	IP       string `json:"ip,omitempty"`
 	// reserved : adresses déjà prises sur les réseaux internes (VM du pool), réseau -> adresses
 	reserved map[string][]string
+	// pfSense (modèle de la famille « pfsense ») : pont du WAN (vide = réseau de la box) et cartes LAN. Le compte est
+	// « admin », Password est son mot de passe.
+	PfWAN  string        `json:"pf_wan,omitempty"`
+	PfIfs  []pve.PfIface `json:"pf_cartes,omitempty"`
+	router bool
+	// onRouter : appelé quand un pfSense est prêt (le serveur l'enregistre dans son fichier)
+	onRouter func(vmid int, pf pve.PfSense)
 	// viaAgent : réglages écrits dans la VM par l'agent invité au lieu d'un CD (jeton sans droit d'envoyer d'ISO) ;
 	// agentScript : l'agent lab-init du projet, déposé dans la VM (celui du modèle peut ne pas lire ces réglages).
 	viaAgent    bool
@@ -147,8 +156,10 @@ var reVMName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,13}[a-z0-9]$`)
 func Family(name string) (string, error) {
 	n := strings.ToLower(name)
 	switch {
-	case strings.Contains(n, "pfsense") || strings.Contains(n, "opnsense"):
-		return "", errors.New("les modèles pfSense ne sont pas pris en charge sur Proxmox")
+	case strings.Contains(n, "opnsense"):
+		return "", errors.New("les modèles OPNsense ne sont pas pris en charge sur Proxmox")
+	case strings.Contains(n, "pfsense"):
+		return "pfsense", nil
 	case strings.Contains(n, "win"):
 		return "", errors.New("les modèles Windows ne sont pas pris en charge sur Proxmox")
 	case strings.Contains(n, "ubuntu"):
@@ -178,7 +189,7 @@ func (r *CreateRequest) Check() error {
 		return errors.New("nombre de processeurs : entre 1 et 32")
 	case r.MemGB < 1 || r.MemGB > 128:
 		return errors.New("mémoire : entre 1 et 128 Go")
-	case r.User == "":
+	case r.User == "" && !r.router:
 		return errors.New("indiquez le nom du compte à créer dans la VM")
 	case r.Password == "":
 		return errors.New("choisissez un mot de passe pour ce compte")
@@ -203,7 +214,15 @@ func (r *CreateRequest) Check() error {
 
 // labCD prépare le plan de la VM et son CD de configuration LABCFG, avec le même code que VirtualBox et VMware.
 // modelUser : le compte qui existe déjà dans le modèle ; l'agent le RENOMME en r.User et lui donne r.Password.
-func labCD(r CreateRequest, family, modelUser string, subnets []model.Subnet) (*plan.VM, []byte, error) {
+func labCD(r CreateRequest, family, modelUser string, net *model.Subnet) (*plan.VM, []byte, error) {
+	var subnets []model.Subnet
+	sub := ""
+	if net != nil { // réseau interne : un seul sous-réseau « lan », passerelle = le pfSense choisi
+		sub = "lan"
+		n := *net
+		n.Name = sub
+		subnets = []model.Subnet{n}
+	}
 	cat := model.Catalog{
 		Templates: []model.Template{{
 			ID: "proxmox", Name: "Modèle Proxmox", OS: "linux", Role: "endpoint", Kind: "server", Family: family,
@@ -216,14 +235,12 @@ func labCD(r CreateRequest, family, modelUser string, subnets []model.Subnet) (*
 	req := model.LabRequest{
 		Name: plan.EnvPrefix + "proxmox", Hypervisor: "proxmox", ShortNets: true,
 		VMs: []model.VMRequest{{Name: r.Name, Template: "proxmox", User: r.User, Password: r.Password,
-			Subnet: r.Network, IP: r.IP, DHCP: r.AddrMode == "dhcp"}},
+			Subnet: sub, IP: r.IP, DHCP: r.AddrMode == "dhcp"}},
 		// Réseau interne : son routeur (pfSense) est géré à part ; adresses des VM déjà présentes réservées
 		RouterExists: r.Network != "",
 	}
-	for net, ips := range r.reserved {
-		for _, ip := range ips {
-			req.Reserved = append(req.Reserved, model.Reservation{Name: "une autre VM du pool", Subnet: net, IP: ip})
-		}
+	for _, ip := range r.reserved[r.Network] {
+		req.Reserved = append(req.Reserved, model.Reservation{Name: "une autre VM ou un pfSense", Subnet: sub, IP: ip})
 	}
 	lab, err := plan.Resolve(cat, req, nil)
 	if err != nil {
@@ -257,9 +274,6 @@ func withDomain(env []byte, domain string) []byte {
 
 // Create lance la création d'une VM en arrière-plan ; les erreurs du formulaire sont renvoyées tout de suite.
 func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) {
-	if err := r.Check(); err != nil {
-		return nil, err
-	}
 	c := p.Client
 	tmpl, err := c.Template(r.Template)
 	if err != nil {
@@ -269,20 +283,57 @@ func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) 
 	if err != nil {
 		return nil, err
 	}
-	cfg := c.Config()
-	if r.Network != "" && !cfg.InternalNet(r.Network) {
-		return nil, fmt.Errorf("réseau %q non relié à un pont de ce serveur : bouton « Réseaux internes »", r.Network)
-	}
-	v, iso, err := labCD(r, family, cfg.ModelUser, cfg.PlanSubnets())
-	if err != nil {
+	r.router = family == "pfsense"
+	if err := r.Check(); err != nil {
 		return nil, err
 	}
+	cfg := c.Config()
+	if r.router {
+		return j.createRouterJob(p, account, r)
+	}
+
 	guests, err := c.Guests()
 	if err != nil {
 		return nil, err
 	}
+	var sn *model.Subnet
+	if r.Network != "" {
+		net, ok := netOf(cfg, guests, r.Network)
+		if !ok {
+			return nil, fmt.Errorf("aucun pfSense de VM Factory sur le réseau %s : installez d'abord un pfSense relié à ce pont", r.Network)
+		}
+		var gw *routerOn
+		for i := range net.Routers {
+			if r.Gateway == net.Routers[i].IP || (r.Gateway == "" && len(net.Routers) == 1) {
+				gw = &net.Routers[i]
+			}
+		}
+		if gw == nil {
+			return nil, fmt.Errorf("réseau %s : choisissez la passerelle parmi ses pfSense", r.Network)
+		}
+		if r.AddrMode == "dhcp" {
+			served := false
+			for _, x := range net.Routers {
+				served = served || x.DHCP != ""
+			}
+			if !served {
+				return nil, fmt.Errorf("aucun serveur DHCP de pfSense sur %s : choisissez une adresse fixe", r.Network)
+			}
+		}
+		if r.reserved == nil {
+			r.reserved = map[string][]string{}
+		}
+		for _, x := range net.Routers { // adresses des pfSense du réseau : réservées
+			r.reserved[r.Network] = append(r.reserved[r.Network], x.IP)
+		}
+		sn = &model.Subnet{CIDR: net.CIDR, Gateway: gw.IP}
+	}
+	v, iso, err := labCD(r, family, cfg.ModelUser, sn)
+	if err != nil {
+		return nil, err
+	}
 	for _, g := range guests {
-		if g.Name == v.DisplayName {
+		if g.Name == v.DisplayName && g.Template != 1 { // un modèle peut porter le même nom
 			return nil, fmt.Errorf("une VM %s existe déjà (%d) : choisissez un autre nom", g.Name, g.VMID)
 		}
 	}
@@ -331,6 +382,9 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	}
 	for i, n := range v.NICs {
 		val, err := c.NetValue(v.Tmpl.HW.NICModel, n)
+		if n.Kind == "internal" { // réseau interne : le pont choisi
+			val, err = "e1000,bridge="+r.Network, nil
+		}
 		if err != nil {
 			return "", kept(err)
 		}
@@ -589,6 +643,11 @@ func writeSettings(c *pve.Client, vmid int, files map[string][]byte, agent []byt
 			return fmt.Errorf("dépôt de l'agent VM Factory : %w", err)
 		}
 	}
+	return writeFiles(c, vmid, AgentDir, files)
+}
+
+// writeFiles dépose les réglages sous les noms « incoming.<fichier> » du dossier dir, lab.env en dernier.
+func writeFiles(c *pve.Client, vmid int, dir string, files map[string][]byte) error {
 	names := make([]string, 0, len(files))
 	for n := range files {
 		if n != "lab.env" {
@@ -598,7 +657,7 @@ func writeSettings(c *pve.Client, vmid int, files map[string][]byte, agent []byt
 	sort.Strings(names)
 	names = append(names, "lab.env")
 	for _, n := range names {
-		if err := c.AgentWriteFile(vmid, AgentDir+"/incoming."+n, files[n]); err != nil {
+		if err := c.AgentWriteFile(vmid, dir+"/incoming."+n, files[n]); err != nil {
 			return fmt.Errorf("dépôt de %s : %w", n, err)
 		}
 	}
