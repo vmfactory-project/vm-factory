@@ -36,16 +36,17 @@ mount_cd() {
     return 1
 }
 
-# apply_patch : exécute patch.php une fois par identifiant
+# apply_patch [DIR] : exécute DIR/patch.php (DIR = le CD par défaut) une fois par identifiant
 apply_patch() {
-    [ -f "$MNT/patch.env" ] && [ -f "$MNT/patch.php" ] || return 0
+    P=${1:-$MNT}
+    [ -f "$P/patch.env" ] && [ -f "$P/patch.php" ] || return 0
     VMF_PATCH_ID=""
-    . "$MNT/patch.env"
+    . "$P/patch.env"
     [ -n "$VMF_PATCH_ID" ] || return 0
     [ "$VMF_PATCH_ID" = "$(cat "$STATE/patch-id" 2>/dev/null)" ] && return 0
     log "Modification $VMF_PATCH_ID : ${VMF_PATCH_DESC:-?}"
     cp "$CONF" "$CONF.pre-patch" 2>/dev/null
-    out=$(/usr/local/bin/php -f "$MNT/patch.php" 2>&1); rc=$?
+    out=$(/usr/local/bin/php -f "$P/patch.php" 2>&1); rc=$?
     out=$(echo "$out" | tr '\r\n|' '  /' | cut -c1-300)
     echo "$VMF_PATCH_ID" > "$STATE/patch-id" # même en cas d'échec : pas de nouvel essai en boucle
     if [ "$rc" -eq 0 ]; then
@@ -55,9 +56,21 @@ apply_patch() {
     fi
 }
 
+# apply_incoming_patch : modification déposée par l'agent invité QEMU (Proxmox sans envoi d'ISO) :
+# incoming.patch.env et incoming.patch.php dans $STATE, appliqués puis effacés.
+apply_incoming_patch() {
+    [ -f "$STATE/incoming.patch.env" ] && [ -f "$STATE/incoming.patch.php" ] || return 0
+    PIN="$STATE/patchin"
+    rm -rf "$PIN"; mkdir -m 700 "$PIN"
+    mv "$STATE/incoming.patch.php" "$PIN/patch.php"; mv "$STATE/incoming.patch.env" "$PIN/patch.env"
+    apply_patch "$PIN"
+    rm -rf "$PIN"
+}
+
 if [ "$MODE" = watch ]; then
     serial "VMF|AGENT|2"
     while :; do
+        apply_incoming_patch
         if mount_cd; then
             apply_patch
             umount "$MNT" 2>/dev/null
@@ -131,6 +144,7 @@ if mount | grep -q " on $MNT "; then
 else
     log "Aucun CD LABCFG"
 fi
+apply_incoming_patch
 
 # surveillance du lecteur (modifications envoyées VM allumée)
 if [ ! -f /var/run/labinit-watch.pid ] || ! kill -0 "$(cat /var/run/labinit-watch.pid)" 2>/dev/null; then

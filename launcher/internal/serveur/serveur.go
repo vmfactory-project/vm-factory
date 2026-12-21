@@ -109,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/pools-modeles", s.api(true, s.modelPoolsSet))
 	mux.HandleFunc("/api/serveurs/ponts", s.api(true, s.bridgesList))
 	mux.HandleFunc("/api/serveurs/console", s.api(true, s.consoleSet))
+	mux.HandleFunc("/api/serveurs/pfsense-dhcp", s.api(true, s.pfDHCPSet))
 	mux.HandleFunc("/api/serveurs/reseaux", s.api(true, s.networksSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))

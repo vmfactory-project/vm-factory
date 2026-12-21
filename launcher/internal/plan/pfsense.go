@@ -338,9 +338,17 @@ exit(0);
 // RelayPatch : script de modification qui règle le relais DHCP de pfSense exactement comme dans le plan
 // (ajout, changement ou retrait), sans toucher au reste. Refusé par pfSense si son propre serveur DHCP est actif.
 func RelayPatch(subnets []model.Subnet) ([]byte, error) {
-	ifs, srv, err := RelayConfig(subnets)
+	body, err := relayBody(subnets)
 	if err != nil {
 		return nil, err
+	}
+	return phpPatch("relais DHCP", body), nil
+}
+
+func relayBody(subnets []model.Subnet) (string, error) {
+	ifs, srv, err := RelayConfig(subnets)
+	if err != nil {
+		return "", err
 	}
 	body := `	$ifs = ` + phpList(ifs) + `;
 	$srv = ` + phpList(srv) + `;
@@ -362,13 +370,45 @@ func RelayPatch(subnets []model.Subnet) ([]byte, error) {
 		services_dhcrelay_configure();
 		echo "relais DHCP retiré";
 	}`
-	return phpPatch("relais DHCP", body), nil
+	return body, nil
 }
 
 // DHCPPatch : script de modification qui active le serveur DHCP de pfSense sur les réseaux qui ont une plage
 // (DHCPFrom-DHCPTo) et le désactive sur les autres (leurs réglages sont gardés, seule la case « Activer » change).
 // pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps.
 func DHCPPatch(subnets []model.Subnet) ([]byte, error) {
+	body, err := dhcpBody(subnets)
+	if err != nil {
+		return nil, err
+	}
+	return phpPatch("serveur DHCP de pfSense", body), nil
+}
+
+// DHCPRelayPatch : serveur DHCP et relais DHCP réglés ensemble, dans l'ordre que pfSense accepte (on retire d'abord
+// ce qui gêne : le serveur DHCP avant d'activer le relais, le relais avant d'activer le serveur DHCP).
+func DHCPRelayPatch(subnets []model.Subnet) ([]byte, error) {
+	d, err := dhcpBody(subnets)
+	if err != nil {
+		return nil, err
+	}
+	r, err := relayBody(subnets)
+	if err != nil {
+		return nil, err
+	}
+	relay := false
+	for _, s := range subnets {
+		if s.Relay != "" {
+			relay = true
+		}
+	}
+	body := r + "\n\techo \" ; \";\n" + d
+	if relay {
+		body = d + "\n\techo \" ; \";\n" + r
+	}
+	return phpPatch("serveur et relais DHCP", body), nil
+}
+
+func dhcpBody(subnets []model.Subnet) (string, error) {
 	var want, all []string
 	enabled := false
 	for i, s := range subnets {
@@ -379,33 +419,33 @@ func DHCPPatch(subnets []model.Subnet) ([]byte, error) {
 		}
 		p, err := netip.ParsePrefix(s.CIDR)
 		if err != nil {
-			return nil, fmt.Errorf("%s : réseau invalide", s.Name)
+			return "", fmt.Errorf("%s : réseau invalide", s.Name)
 		}
 		p = p.Masked()
 		a, err1 := netip.ParseAddr(s.DHCPFrom)
 		b, err2 := netip.ParseAddr(s.DHCPTo)
 		switch {
 		case err1 != nil || err2 != nil || !a.Is4() || !b.Is4():
-			return nil, fmt.Errorf("%s : plage DHCP invalide (%s - %s)", s.Name, s.DHCPFrom, s.DHCPTo)
+			return "", fmt.Errorf("%s : plage DHCP invalide (%s - %s)", s.Name, s.DHCPFrom, s.DHCPTo)
 		case !p.Contains(a) || !p.Contains(b):
-			return nil, fmt.Errorf("%s : la plage %s - %s doit être dans le réseau %s", s.Name, s.DHCPFrom, s.DHCPTo, p)
+			return "", fmt.Errorf("%s : la plage %s - %s doit être dans le réseau %s", s.Name, s.DHCPFrom, s.DHCPTo, p)
 		case b.Less(a):
-			return nil, fmt.Errorf("%s : début de plage après la fin (%s - %s)", s.Name, s.DHCPFrom, s.DHCPTo)
+			return "", fmt.Errorf("%s : début de plage après la fin (%s - %s)", s.Name, s.DHCPFrom, s.DHCPTo)
 		case a == p.Addr():
-			return nil, fmt.Errorf("%s : la plage ne peut pas commencer à l'adresse du réseau", s.Name)
+			return "", fmt.Errorf("%s : la plage ne peut pas commencer à l'adresse du réseau", s.Name)
 		}
 		if gw, err := netip.ParseAddr(s.Gateway); err == nil && !gw.Less(a) && !b.Less(gw) {
-			return nil, fmt.Errorf("%s : la plage %s - %s contient l'adresse de pfSense (%s)", s.Name, s.DHCPFrom, s.DHCPTo, s.Gateway)
+			return "", fmt.Errorf("%s : la plage %s - %s contient l'adresse de pfSense (%s)", s.Name, s.DHCPFrom, s.DHCPTo, s.Gateway)
 		}
 		if s.Relay != "" {
-			return nil, fmt.Errorf("%s : relais DHCP actif sur ce réseau, retirez-le d'abord", s.Name)
+			return "", fmt.Errorf("%s : relais DHCP actif sur ce réseau, retirez-le d'abord", s.Name)
 		}
 		want = append(want, fmt.Sprintf("%s => [%s, %s]", phpStr(k), phpStr(a.String()), phpStr(b.String())))
 		enabled = true
 	}
 	for _, s := range subnets {
 		if enabled && s.Relay != "" {
-			return nil, fmt.Errorf("pfSense ne permet pas son serveur DHCP et le relais DHCP en même temps : retirez d'abord le relais (%s)", s.Name)
+			return "", fmt.Errorf("pfSense ne permet pas son serveur DHCP et le relais DHCP en même temps : retirez d'abord le relais (%s)", s.Name)
 		}
 	}
 	body := `	$want = [` + strings.Join(want, ", ") + `];
@@ -434,5 +474,5 @@ func DHCPPatch(subnets []model.Subnet) ([]byte, error) {
 	write_config("VM Factory : serveur DHCP de pfSense");
 	services_dhcpd_configure();
 	echo count($on) ? "serveur DHCP actif : " . implode(', ', $on) : "serveur DHCP désactivé";`
-	return phpPatch("serveur DHCP de pfSense", body), nil
+	return body, nil
 }

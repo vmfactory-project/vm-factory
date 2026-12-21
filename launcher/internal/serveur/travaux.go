@@ -318,10 +318,10 @@ func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) 
 		if r.AddrMode == "dhcp" {
 			served := false
 			for _, x := range net.Routers {
-				served = served || x.DHCP != ""
+				served = served || x.DHCP != "" || x.Relay != ""
 			}
 			if !served {
-				return nil, fmt.Errorf("aucun serveur DHCP de pfSense sur %s : choisissez une adresse fixe", r.Network)
+				return nil, fmt.Errorf("aucun serveur DHCP de pfSense (ni relais DHCP) sur %s : choisissez une adresse fixe", r.Network)
 			}
 		}
 		if r.reserved == nil {
@@ -439,10 +439,32 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	dhcpInternal := r.Network != "" && r.AddrMode == "dhcp"
 	step("attente de l'adresse IP (premier démarrage)")
 	var ips []string
+	rebooted := r.viaAgent
 	for !dhcpInternal && time.Now().Before(end) {
 		ips, err = c.AgentIPv4(vmid)
 		if err == nil && len(ips) > 0 {
 			break
+		}
+		// Agent VM Factory fini mais carte sans adresse : profil réseau écrit alors que NetworkManager tournait
+		// déjà (agent des modèles préparés avant 2i.9), il n'est lu qu'au démarrage suivant. Un redémarrage, une fois.
+		if !rebooted && err == nil {
+			if log, e := c.AgentReadFile(vmid, "/var/log/lab-init.log"); e == nil {
+				if i := strings.LastIndex(log, "Nouvelle instance"); i >= 0 && strings.Contains(log[i:], "aucune fonctionnalité demandée") {
+					rebooted = true
+					step("redémarrage pour appliquer le réseau")
+					if e := c.Reboot(vmid); e != nil {
+						if x := interrupted(c, vmid); x == errDeleted {
+							return "", x
+						} else if x != nil {
+							e = x
+						}
+						return "", kept(e)
+					}
+					time.Sleep(j.Poll)
+					step("attente de l'adresse IP (après redémarrage)")
+					continue
+				}
+			}
 		}
 		var apiErr *pve.APIError
 		if errors.As(err, &apiErr) && apiErr.Status == 403 { // droit manquant : inutile d'attendre

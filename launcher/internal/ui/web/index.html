@@ -179,6 +179,7 @@
   .netgrid input { height:36px; font-family:ui-monospace, Consolas, monospace; font-size:13px; }
   .empty { display:flex; flex-direction:column; align-items:center; gap:6px; padding:28px 16px; border:1px dashed var(--field); border-radius:8px; text-align:center; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  body.pxsetup #pxSrvSlot, body.pxsetup #pxUserSlot .user { display:none !important; }
 </style>
 </head>
 <body>
@@ -2096,6 +2097,9 @@ function renderPx() {
   if (!S) return;
   const setup = !S.relais || pxEdit;
   $("pxset").hidden = !setup; $("pxhost").hidden = setup;
+  // Réglage de l'adresse du conteneur : la page Proxmox est masquée, ses boutons d'en-tête aussi (sinon « Droits »
+  // ou le choix du serveur ouvriraient une fenêtre invisible qui bloque tout jusqu'à Échap)
+  document.body.classList.toggle("pxsetup", setup);
   if (setup) { if (!$("pxset").firstChild) renderPxSetup(); return; }
   mountPx();
 }

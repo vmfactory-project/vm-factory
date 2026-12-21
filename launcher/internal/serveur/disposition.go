@@ -28,6 +28,7 @@ type Layout struct {
 	Version int                 `json:"version"`
 	Zones   map[string][]string `json:"zones"`
 	Hidden  []string            `json:"masques"`
+	Left    int                 `json:"gauche_px,omitempty"` // largeur de la colonne de gauche réglée à la main (0 = par défaut)
 }
 
 // Zones connues de la page : jauges, colonnes de « Mes VM », bas de « Mes VM », cases de l'audit.
@@ -58,6 +59,9 @@ func (l Layout) Check() error {
 		if !reBlockID.MatchString(id) {
 			return fmt.Errorf("bloc masqué invalide : %q", id)
 		}
+	}
+	if l.Left != 0 && (l.Left < 280 || l.Left > 1200) {
+		return errors.New("largeur de colonne invalide")
 	}
 	if n > 100 || len(l.Hidden) > 100 {
 		return errors.New("disposition trop longue")

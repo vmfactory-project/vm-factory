@@ -659,7 +659,29 @@
 "Le nom lisible sert seulement dans VM Factory.": "The readable name is only used in VM Factory.",
 "Adresse de la console": "Console address",
 "Adresse de Proxmox ouverte par le bouton « Console », depuis votre navigateur. Utile si vous joignez Proxmox par une autre adresse que le serveur VM Factory (ex. adresse Tailscale du nœud à distance). Vide : la même adresse que le serveur.": "Proxmox address opened by the “Console” button, from your browser. Useful if you reach Proxmox by another address than the VM Factory server (e.g. the node's Tailscale address when remote). Empty: the same address as the server.",
-"Adresse de Proxmox ouverte par le bouton « Console » de votre navigateur": "Proxmox address opened by your browser's “Console” button"
+"Adresse de Proxmox ouverte par le bouton « Console » de votre navigateur": "Proxmox address opened by your browser's “Console” button",
+"(ou ses flèches) pour le déplacer ; l'œil le masque ; le trait orange entre les deux colonnes règle leur largeur (double-clic : largeur par défaut). Enregistré pour votre compte, pour ce serveur.": "(or its arrows) to move it; the eye hides it; the orange line between the two columns sets their width (double-click: default width). Saved for your account, for this server.",
+"Glisser pour régler la largeur des colonnes (double-clic : largeur par défaut)": "Drag to set the column width (double-click: default width)",
+"Aucun": "None",
+"Serveur DHCP de pfSense": "pfSense DHCP server",
+"Relais DHCP": "DHCP relay",
+"Plage (début-fin)": "Range (start-end)",
+"Serveur DHCP à relayer": "DHCP server to relay to",
+"DHCP sur ce réseau": "DHCP on this network",
+"ex. 10.10.10.5": "e.g. 10.10.10.5",
+"DHCP : indisponible (ni serveur ni relais DHCP de pfSense sur ce réseau)": "DHCP: unavailable (no pfSense DHCP server or relay on this network)",
+"La carte em1 porte l'interface web de pfSense. Un pont peut être partagé avec un autre pfSense (réseau de transit) : même réseau, adresse différente, un seul serveur ou relais DHCP par réseau. Choisissez des ponts": "Card em1 carries the pfSense web interface. A bridge can be shared with another pfSense (transit network): same network, different address, one DHCP server or relay per network. Choose",
+"DHCP :": "DHCP:",
+"distribue les adresses de la plage ;": "hands out the addresses of the range;",
+"transmet les demandes à un serveur DHCP d'un autre réseau (ex. un Windows Server sur Lan-Server). pfSense ne fait pas les deux à la fois : c'est l'un ou l'autre pour toutes ses cartes.": "forwards requests to a DHCP server on another network (e.g. a Windows Server on Lan-Server). pfSense cannot do both at once: it is one or the other for all its cards.",
+"Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, DHCP (aucun, serveur ou relais)": "LAN cards (em1 to em3): bridge, readable network name (optional), network, pfSense address, DHCP (none, server or relay)",
+"Serveur et relais DHCP…": "DHCP server and relay…",
+"Serveur et relais DHCP": "DHCP server and relay",
+"Activer ou désactiver le serveur DHCP ou le relais DHCP de pfSense, réseau par réseau": "Turn the pfSense DHCP server or DHCP relay on or off, network by network",
+"Pour chaque réseau : aucun DHCP, le serveur DHCP de pfSense (plage d'adresses), ou un relais vers un serveur DHCP d'un autre réseau. pfSense ne fait pas les deux à la fois. Seul le DHCP est modifié : les autres réglages de pfSense, y compris ceux faits dans son interface web, ne changent pas.": "For each network: no DHCP, the pfSense DHCP server (address range), or a relay to a DHCP server on another network. pfSense cannot do both at once. Only DHCP is changed: the other pfSense settings, including those made in its web interface, stay the same.",
+"pfSense applique la modification en une minute au plus (allumé) ou à son prochain démarrage (éteint, si VM Factory peut lui envoyer un CD). Suivi dans « Mes VM ».": "pfSense applies the change within a minute (running) or at its next start (stopped, if VM Factory can send it a CD). Progress in “My VMs”.",
+"DHCP de pfSense": "pfSense DHCP",
+"pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps : choisissez l'un ou l'autre.": "pfSense does not accept its DHCP server and the DHCP relay at the same time: choose one or the other."
 },
 "patterns": [
 [
@@ -1300,6 +1322,46 @@
 [
 "^ WAN — (.+)$",
 " WAN — $1",
+""
+],
+[
+"^ · relais DHCP vers (.+)$",
+" · DHCP relay to $1",
+""
+],
+[
+"^relais DHCP vers (.+)$",
+"DHCP relay to $1",
+""
+],
+[
+"^Serveur et relais DHCP de (.+)$",
+"DHCP server and relay of $1",
+""
+],
+[
+"^DHCP \\(relayé par (.+) vers (.+)\\)$",
+"DHCP (relayed by $1 to $2)",
+""
+],
+[
+"^(em\\d) : indiquez l'adresse du serveur DHCP à relayer\\.$",
+"$1: enter the address of the DHCP server to relay to.",
+""
+],
+[
+"^(em\\d) : le serveur DHCP (.+) est sur ce même réseau, le relais est inutile\\.$",
+"$1: DHCP server $2 is on this same network, no relay needed.",
+""
+],
+[
+"^(em\\d) : (.+) a déjà un relais DHCP sur ce réseau \\(un seul par réseau\\)\\.$",
+"$1: $2 already has a DHCP relay on this network (one per network).",
+""
+],
+[
+"^(em\\d) : (.+) a déjà un serveur DHCP sur ce réseau \\(un seul par réseau\\)\\.$",
+"$1: $2 already has a DHCP server on this network (one per network).",
 ""
 ]
 ]

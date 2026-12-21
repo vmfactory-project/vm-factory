@@ -48,9 +48,14 @@
   .btn:disabled { opacity:.55; cursor:not-allowed; }
   .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(440px, 1fr)); gap:20px; align-items:start; }
   @media (max-width:520px) { .grid2 { grid-template-columns:minmax(0,1fr); } }
-  .layout { display:grid; grid-template-columns:minmax(340px, 420px) minmax(0, 1fr); gap:20px; align-items:start; }
+  .layout { display:grid; grid-template-columns:var(--colg, minmax(340px, 420px)) minmax(0, 1fr); gap:20px; align-items:start; position:relative; }
+  /* Disposition : poignée entre les deux colonnes pour régler leur largeur */
+  .colsplit { display:none; position:absolute; top:0; bottom:0; width:14px; margin-left:-7px; cursor:col-resize; z-index:5; touch-action:none; }
+  .colsplit::before { content:""; position:absolute; left:5px; width:4px; top:0; bottom:0; border-radius:2px; background:var(--acc); opacity:.55; }
+  .colsplit:hover::before, .colsplit.drag::before { opacity:1; }
+  .editing .colsplit { display:block; }
   .layout > .col { display:flex; flex-direction:column; gap:20px; min-width:0; }
-  @media (max-width:900px) { .layout { grid-template-columns:minmax(0, 1fr); } }
+  @media (max-width:900px) { .layout { grid-template-columns:minmax(0, 1fr); } .editing .colsplit { display:none; } }
   .state { display:inline-flex; align-items:center; gap:6px; }
   /* Liste des VM : chaque ligne se replie (boutons dessous) quand la place manque, sans barre de défilement */
   .vm { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px 0; border-top:1px solid var(--line); font-size:13px; }
@@ -102,6 +107,8 @@
     .mj .acts { grid-column:1 / -1; justify-content:flex-start; flex-wrap:wrap; }
   }
   .tutodlg { width:min(760px, calc(100vw - 24px)); }
+  #pfDlg, #pfDhDlg { width:min(1240px, calc(100vw - 24px)); padding:28px 32px; }
+  #pfDlg .netrow, #pfDhDlg .netrow { gap:14px; padding:12px 0; }
   .tutotab { width:100%; border-collapse:collapse; margin:8px 0; font-size:13px; }
   .tutotab td { border-top:1px solid var(--line); padding:6px 8px; vertical-align:top; }
   .tutotab td:first-child { width:38%; color:var(--sub); }
@@ -304,7 +311,7 @@
     </div>
 
     <div class="layoutbar" id="layoutBar" hidden>
-      <span><b>Disposition</b> — glissez un bloc par sa poignée <span class="mono">⠿</span> (ou ses flèches) pour le déplacer ; l'œil le masque. Enregistré pour votre compte, pour ce serveur.</span>
+      <span><b>Disposition</b> — glissez un bloc par sa poignée <span class="mono">⠿</span> (ou ses flèches) pour le déplacer ; l'œil le masque ; le trait orange entre les deux colonnes règle leur largeur (double-clic : largeur par défaut). Enregistré pour votre compte, pour ce serveur.</span>
       <span class="small mute" id="layoutSaved"></span>
       <button class="btn sm" type="button" id="layoutAll" title="Copie la disposition de ce serveur sur tous vos serveurs">Utiliser pour tous les serveurs</button>
       <button class="btn sm" type="button" id="layoutReset">Disposition par défaut</button>
@@ -469,14 +476,27 @@
   <dialog id="pfDlg" aria-labelledby="pfDlgTitle" class="tutodlg">
     <div class="row"><h2 id="pfDlgTitle" style="flex:1">Cartes réseau de pfSense</h2><button class="btn main" type="button" id="pfDlgOk">Valider</button></div>
     <label style="max-width:320px; margin-top:8px">Carte WAN (em0) : pont<input id="pfWanIn" list="pfBridges" maxlength="32" spellcheck="false"></label>
-    <div class="small" style="color:var(--sub); margin:12px 0 4px">Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, serveur DHCP facultatif</div>
+    <div class="small" style="color:var(--sub); margin:12px 0 4px">Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, DHCP (aucun, serveur ou relais)</div>
     <div id="pfNets"></div>
     <button type="button" class="btn sm" id="pfAdd" style="margin-top:6px">+ Ajouter une carte</button>
     <datalist id="pfBridges"></datalist>
     <p class="small" id="pfDlgErr" style="margin:8px 0 0; color:var(--bad)" hidden></p>
     <p class="small mute" style="margin:8px 0 0">La carte em1 porte l'interface web de pfSense. Un pont peut être partagé avec un autre pfSense
-      (réseau de transit) : même réseau, adresse différente, un seul serveur DHCP par réseau. Choisissez des ponts <b>isolés</b> (sans DHCP de votre box ni d'un tiers).
+      (réseau de transit) : même réseau, adresse différente, un seul serveur ou relais DHCP par réseau. Choisissez des ponts <b>isolés</b> (sans DHCP de votre box ni d'un tiers).
       Le nom lisible sert seulement dans VM Factory.</p>
+    <p class="small mute" style="margin:6px 0 0">DHCP : <b>Serveur DHCP de pfSense</b> distribue les adresses de la plage ; <b>Relais DHCP</b> transmet les demandes
+      à un serveur DHCP d'un autre réseau (ex. un Windows Server sur Lan-Server). pfSense ne fait pas les deux à la fois : c'est l'un ou l'autre pour toutes ses cartes.</p>
+  </dialog>
+  <!-- Serveur et relais DHCP d'un pfSense existant, réseau par réseau -->
+  <dialog id="pfDhDlg" aria-labelledby="pfDhTitle" class="tutodlg">
+    <h2 id="pfDhTitle">Serveur et relais DHCP</h2>
+    <p class="small mute" style="margin:4px 0 8px">Pour chaque réseau : aucun DHCP, le serveur DHCP de pfSense (plage d'adresses), ou un relais vers un serveur DHCP
+      d'un autre réseau. pfSense ne fait pas les deux à la fois. Seul le DHCP est modifié : les autres réglages de pfSense, y compris ceux faits dans son interface web, ne changent pas.</p>
+    <div id="pfDhRows"></div>
+    <p class="small" id="pfDhErr" style="margin:8px 0 0; color:var(--bad)" hidden></p>
+    <p class="small mute" style="margin:8px 0 0">pfSense applique la modification en une minute au plus (allumé) ou à son prochain démarrage (éteint, si VM Factory peut lui envoyer un CD).
+      Suivi dans « Mes VM ».</p>
+    <div class="row" style="margin-top:16px; justify-content:flex-end; gap:8px"><button class="btn" type="button" id="pfDhCancel">Annuler</button><button class="btn main" type="button" id="pfDhGo">Appliquer</button></div>
   </dialog>
   <!-- Adresse de Proxmox pour le bouton « Console » (navigateur) -->
   <dialog id="consDlg" aria-labelledby="consTitle">
@@ -723,7 +743,7 @@ const actionNames = { creer: "Création de", demarrer: "Démarrage de", arreter:
 let servers = [], current = null, timer = null, last = null, armed = { vmid: 0, until: 0 };
 let notice = null; // refus d'une action (ex. VM déjà occupée), affiché 15 s dans « Mes VM »
 const dismissed = new Set(); // échecs masqués par l'utilisateur (croix)
-const stepNames = { instantane: "Instantané", creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage" };
+const stepNames = { instantane: "Instantané", creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage", "pfsense-dhcp": "DHCP de pfSense" };
 
 // Version de la page, remplacée par celle du lanceur quand la page est intégrée (serveur.PageParts)
 const PAGE_VERSION = "__VMF_PAGE_VERSION__";
@@ -1059,10 +1079,66 @@ function renderPf(list) {
       el("span", {}, el("b", { class: "mono" }, "em" + (i + 1)), el("span", { class: "small mute" }, " — " + netLabel(c.pont) + " · " + c.cidr +
         ((p.partages || []).includes(c.pont) ? " · partagé" : ""))),
       el("span", { class: "small", style: "text-align:right" }, el("span", { class: "mono" }, c.ip),
-        el("span", { class: "small mute", style: "display:block" }, c.dhcp ? "DHCP : " + c.dhcp.replace("-", " à ") : "sans DHCP")))),
-    el("p", { class: "small mute", style: "margin:10px 0 0" }, "Interface web : ", el("span", { class: "mono" }, "https://" + p.cartes[0].ip),
-      " depuis une VM de " + netLabel(p.cartes[0].pont) + " (compte admin)."));
+        el("span", { class: "small mute", style: "display:block" }, c.dhcp ? "DHCP : " + c.dhcp.replace("-", " à ") : c.relais ? "relais DHCP vers " + c.relais : "sans DHCP")))),
+    el("div", { class: "row", style: "margin-top:10px; justify-content:space-between; align-items:center; gap:10px" },
+      el("p", { class: "small mute", style: "margin:0" }, "Interface web : ", el("span", { class: "mono" }, "https://" + p.cartes[0].ip),
+        " depuis une VM de " + netLabel(p.cartes[0].pont) + " (compte admin)."), dhBtn(p)));
 }
+// Bouton « Serveur et relais DHCP… » d'un pfSense (grisé pendant une opération sur lui, ou en lecture seule)
+function dhBtn(p) {
+  const busy = last && (last.travaux || []).some((j) => j.etat === "en_cours" && j.vmid === p.vmid);
+  const b = el("button", { type: "button", class: "btn sm", title: "Activer ou désactiver le serveur DHCP ou le relais DHCP de pfSense, réseau par réseau" }, "Serveur et relais DHCP…");
+  b.disabled = !!busy || !!(current && current.lecture_seule);
+  b.addEventListener("click", () => openDh(p));
+  return b;
+}
+let dhFor = null;
+function openDh(p) {
+  dhFor = p;
+  $("pfDhTitle").textContent = "Serveur et relais DHCP de " + p.nom;
+  $("pfDhRows").replaceChildren(...p.cartes.map((c, i) => {
+    const mode = c.dhcp ? "serveur" : c.relais ? "relais" : "", base = c.cidr.replace(/\.0\/\d+$/, "");
+    const dh = el("select", { class: "pfMode", "aria-label": "DHCP sur ce réseau" },
+      el("option", { value: "" }, "Aucun"), el("option", { value: "serveur" }, "Serveur DHCP de pfSense"), el("option", { value: "relais" }, "Relais DHCP"));
+    dh.value = mode;
+    const rng = el("input", { class: "pfRange mono", value: c.dhcp || base + ".100-" + base + ".199", maxlength: "31", spellcheck: "false", "aria-label": "Plage DHCP" });
+    const rel = el("input", { class: "pfRelay mono", value: c.relais || "", placeholder: "ex. 10.10.10.5", maxlength: "15", spellcheck: "false", "aria-label": "Serveur DHCP à relayer" });
+    const row = el("div", { class: "row netrow pfrow" }, el("span", { class: "mono", style: "width:36px; align-self:center" }, "em" + (i + 1)),
+      el("label", { style: "flex:2" }, "Réseau", el("div", { class: "small", style: "padding:10px 0" }, netLabel(c.pont) + " · " + c.cidr + " · pfSense " + c.ip)),
+      el("label", {}, "DHCP", dh), el("label", { class: "pfRangeL" }, "Plage (début-fin)", rng), el("label", { class: "pfRelayL" }, "Serveur DHCP à relayer", rel));
+    for (const x of [dh, rng, rel]) x.addEventListener("input", dhCheck);
+    dh.addEventListener("change", dhCheck);
+    return row;
+  }));
+  $("pfDhDlg").showModal(); dhCheck();
+}
+// dhCheck : mêmes contrôles que le serveur, dont « un seul serveur ou relais DHCP par réseau » avec les autres pfSense
+function dhCheck() {
+  if (!dhFor) return "";
+  const rows = [...$("pfDhRows").querySelectorAll(".pfrow")];
+  let pb = "";
+  rows.forEach((r, i) => {
+    const m = r.querySelector(".pfMode").value, c = dhFor.cartes[i], em = "em" + (i + 1);
+    r.querySelector(".pfRangeL").hidden = m !== "serveur"; r.querySelector(".pfRelayL").hidden = m !== "relais";
+    if (pb || !m) return;
+    pb = dhProblem(em, c.cidr, c.ip, m, r.querySelector(".pfRange").value, r.querySelector(".pfRelay").value);
+    const n = netList.find((x) => x.pont === c.pont), o = n && n.pfsense.find((x) => x.vmid !== dhFor.vmid && (x.dhcp || x.relais));
+    if (!pb && o) pb = em + " : " + o.nom + " a déjà un " + (o.relais ? "relais" : "serveur") + " DHCP sur ce réseau (un seul par réseau).";
+  });
+  if (!pb) pb = dhMix(rows.map((r) => r.querySelector(".pfMode").value));
+  $("pfDhErr").textContent = pb; $("pfDhErr").hidden = !pb;
+  $("pfDhGo").disabled = !!pb; $("pfDhGo").title = pb;
+  return pb;
+}
+$("pfDhCancel").addEventListener("click", () => $("pfDhDlg").close());
+$("pfDhGo").addEventListener("click", async () => {
+  if (dhCheck()) return;
+  const cartes = [...$("pfDhRows").querySelectorAll(".pfrow")].map((r) => { const m = r.querySelector(".pfMode").value;
+    return { dhcp: m === "serveur" ? r.querySelector(".pfRange").value.replace(/\s/g, "") : "", relais: m === "relais" ? r.querySelector(".pfRelay").value.trim() : "" }; });
+  $("pfDhGo").disabled = true;
+  try { await api("/api/serveurs/pfsense-dhcp", { srv: current.id, vmid: dhFor.vmid, cartes }); $("pfDhDlg").close(); refresh(); }
+  catch (e) { $("pfDhErr").textContent = e.message; $("pfDhErr").hidden = false; $("pfDhGo").disabled = false; }
+});
 
 $("consClose").addEventListener("click", () => $("consDlg").close());
 $("consSave").addEventListener("click", async () => {
@@ -1125,9 +1201,10 @@ function addrRow() {
     gw.replaceChildren(...n.pfsense.map((r) => el("option", { value: r.ip }, r.nom + " — " + r.ip + (r.dhcp ? " (DHCP)" : ""))));
     if (n.pfsense.some((r) => r.ip === keep)) gw.value = keep;
     $("cGwWrap").hidden = n.pfsense.length < 2;
-    const dh = n.pfsense.find((r) => r.dhcp);
+    const dh = n.pfsense.find((r) => r.dhcp || r.relais);
     $("cAddrDhcp").disabled = !dh;
-    $("cAddrDhcp").textContent = dh ? "DHCP (serveur de " + dh.nom + " : " + dh.dhcp.replace("-", " à ") + ")" : "DHCP : indisponible (aucun serveur DHCP de pfSense sur ce réseau)";
+    $("cAddrDhcp").textContent = !dh ? "DHCP : indisponible (ni serveur ni relais DHCP de pfSense sur ce réseau)"
+      : dh.dhcp ? "DHCP (serveur de " + dh.nom + " : " + dh.dhcp.replace("-", " à ") + ")" : "DHCP (relayé par " + dh.nom + " vers " + dh.relais + ")";
     if ($("cAddr").value === "dhcp" && $("cAddrDhcp").disabled) $("cAddr").value = "auto";
     $("cIP").placeholder = n.cidr.replace(/\.0\/\d+$/, ".20");
     $("cNetInfo").textContent = "Réseau " + n.cidr + ", passerelle " + ($("cGw").value || "") + ". L'adresse fixe est notée dans la VM (Notes de Proxmox) pour ne pas être redonnée.";
@@ -1135,7 +1212,21 @@ function addrRow() {
   $("cIPWrap").hidden = !n || $("cAddr").value !== "fixe";
   checkIP();
 }
-$("cNet").addEventListener("change", addrRow);
+// Changement de réseau : une adresse fixe déjà tapée suit le nouveau réseau (même fin d'adresse, ex. 10.10.10.100 → 10.10.20.100)
+let prevNet = "";
+$("cNet").addEventListener("focus", () => { prevNet = $("cNet").value; });
+$("cNet").addEventListener("change", () => {
+  const was = netList.find((x) => x.pont === prevNet), now = netList.find((x) => x.pont === $("cNet").value);
+  const a = ip4($("cIP").value.trim());
+  if (was && now && a !== null) {
+    const [wn, wb] = was.cidr.split("/"), [nn, nb] = now.cidr.split("/");
+    const wbase = ip4(wn), wsize = 2 ** (32 - Number(wb)), nbase = ip4(nn), nsize = 2 ** (32 - Number(nb));
+    const host = a - wbase;
+    if (a >= wbase && a < wbase + wsize && host > 0 && host < nsize - 1) $("cIP").value = ipStr(nbase + host);
+  }
+  prevNet = $("cNet").value;
+  addrRow();
+});
 $("cAddr").addEventListener("change", addrRow);
 $("cGw").addEventListener("change", addrRow);
 $("cIP").addEventListener("input", checkIP);
@@ -1273,7 +1364,13 @@ function pfSummary() {
     ...rows.map((r, i) => { const br = r.querySelector(".pfBr").value.trim(), nm = r.querySelector(".pfName").value.trim();
       return el("div", { class: "small" }, el("b", { class: "mono" }, "em" + (i + 1)),
         " " + (nm ? nm + " (" + (br || "?") + ")" : br || "?") + " · " + r.querySelector(".pfIp").value.trim() + " · " + r.querySelector(".pfCidr").value.trim() +
-        (r.querySelector(".pfDh").checked ? " · DHCP " + r.querySelector(".pfRange").value.replace("-", " à ") : "")); }));
+        pfDhText(r.querySelector(".pfMode").value, r.querySelector(".pfRange").value, r.querySelector(".pfRelay").value)); }));
+}
+// texte court du DHCP d'une carte (résumé)
+function pfDhText(mode, rng, relay) {
+  if (mode === "serveur") return " · DHCP " + rng.trim().replace("-", " à ");
+  if (mode === "relais") return " · relais DHCP vers " + relay.trim();
+  return "";
 }
 $("pfOpen").addEventListener("click", () => { loadBridges(); $("pfDlg").showModal(); pfCheck(); });
 $("pfDlgOk").addEventListener("click", () => $("pfDlg").close());
@@ -1291,12 +1388,15 @@ function pfAddRow() {
   const nm = el("input", { class: "pfName", placeholder: "ex. Lan-Server", maxlength: "30", "aria-label": "Nom lisible du réseau" });
   const ci = el("input", { class: "pfCidr mono", value: cidr, maxlength: "18", spellcheck: "false", "aria-label": "Réseau de la carte" });
   const ip = el("input", { class: "pfIp mono", value: base + ".1", maxlength: "15", spellcheck: "false", "aria-label": "Adresse de pfSense sur ce réseau" });
-  const dh = el("input", { type: "checkbox", class: "pfDh" });
+  const dh = el("select", { class: "pfMode", "aria-label": "DHCP sur ce réseau" },
+    el("option", { value: "" }, "Aucun"), el("option", { value: "serveur" }, "Serveur DHCP de pfSense"), el("option", { value: "relais" }, "Relais DHCP"));
   const rng = el("input", { class: "pfRange mono", value: base + ".100-" + base + ".199", maxlength: "31", spellcheck: "false", "aria-label": "Plage DHCP" });
-  const del = el("button", { type: "button", class: "act danger", title: "Retirer cette carte" }, "✕");
-  const row = el("div", { class: "row netrow pfrow" }, el("span", { class: "mono pfEm", style: "width:36px" }),
+  const rel = el("input", { class: "pfRelay mono", placeholder: "ex. 10.10.10.5", maxlength: "15", spellcheck: "false", "aria-label": "Serveur DHCP à relayer" });
+  const rngL = el("label", { class: "pfRangeL" }, "Plage (début-fin)", rng), relL = el("label", { class: "pfRelayL" }, "Serveur DHCP à relayer", rel);
+  const del = el("button", { type: "button", class: "act danger", title: "Retirer cette carte", style: "align-self:flex-end" }, "✕");
+  const row = el("div", { class: "row netrow pfrow" }, el("span", { class: "mono pfEm", style: "width:36px; align-self:center" }),
     el("label", {}, "Pont", br), el("label", {}, "Nom (facultatif)", nm), el("label", {}, "Réseau", ci), el("label", {}, "Adresse de pfSense", ip),
-    el("label", { class: "check", style: "flex:0 0 auto; align-self:center" }, dh, el("span", {}, "DHCP")), rng, del);
+    el("label", {}, "DHCP", dh), rngL, relL, del);
   // pont déjà utilisé par un pfSense : son réseau est imposé, et l'adresse proposée est la suivante libre
   br.addEventListener("change", () => {
     const known = netList.find((x) => x.pont === br.value.trim());
@@ -1306,12 +1406,12 @@ function pfAddRow() {
       ci.value = n.cidr;
       const taken = new Set(n.pfsense.map((r) => ip4(r.ip))), b0 = ip4(n.cidr.split("/")[0]);
       for (let k = 1; k < 10; k++) if (!taken.has(b0 + k)) { ip.value = ipStr(b0 + k); break; }
-      if (n.pfsense.some((r) => r.dhcp)) dh.checked = false;
+      if (n.pfsense.some((r) => r.dhcp || r.relais)) dh.value = ""; // un seul serveur ou relais DHCP par réseau
     }
     pfCheck();
   });
   ci.addEventListener("change", () => { const b = ci.value.trim().replace(/\.0\/\d+$/, ""); if (/^\d+\.\d+\.\d+$/.test(b)) { ip.value = b + ".1"; rng.value = b + ".100-" + b + ".199"; } pfCheck(); });
-  for (const x of [br, nm, ci, ip, rng]) x.addEventListener("input", pfCheck);
+  for (const x of [br, nm, ci, ip, rng, rel]) x.addEventListener("input", pfCheck);
   dh.addEventListener("change", pfCheck);
   del.addEventListener("click", () => { row.remove(); pfCheck(); });
   $("pfNets").append(row);
@@ -1322,13 +1422,15 @@ $("pfWanIn").addEventListener("input", pfCheck);
 function pfPayload() {
   return { pf_wan: val("pfWanIn"), pf_cartes: [...$("pfNets").querySelectorAll(".pfrow")].map((r) => ({
     pont: r.querySelector(".pfBr").value.trim(), cidr: r.querySelector(".pfCidr").value.trim(), ip: r.querySelector(".pfIp").value.trim(),
-    dhcp: r.querySelector(".pfDh").checked ? r.querySelector(".pfRange").value.replace(/\s/g, "") : "" })) };
+    dhcp: r.querySelector(".pfMode").value === "serveur" ? r.querySelector(".pfRange").value.replace(/\s/g, "") : "",
+    relais: r.querySelector(".pfMode").value === "relais" ? r.querySelector(".pfRelay").value.trim() : "" })) };
 }
 // pfCheck : contrôles avant l'envoi (le serveur refait les mêmes, et ceux qui concernent les autres pfSense)
 function pfCheck() {
   if (!isPfModel()) return;
   const rows = [...$("pfNets").querySelectorAll(".pfrow")];
-  rows.forEach((r, i) => { r.querySelector(".pfEm").textContent = "em" + (i + 1); r.querySelector(".pfRange").disabled = !r.querySelector(".pfDh").checked; });
+  rows.forEach((r, i) => { const m = r.querySelector(".pfMode").value; r.querySelector(".pfEm").textContent = "em" + (i + 1);
+    r.querySelector(".pfRangeL").hidden = m !== "serveur"; r.querySelector(".pfRelayL").hidden = m !== "relais"; });
   $("pfAdd").disabled = rows.length >= 3;
   let pb = "";
   const wan = val("pfWanIn"), seen = new Set();
@@ -1343,18 +1445,33 @@ function pfCheck() {
     else if (seen.has(br)) pb = em + " : pont déjà utilisé par une autre carte.";
     else if (base === null || !(Number(bits) >= 16 && Number(bits) <= 29) || base % size) pb = em + " : réseau invalide (ex. 10.10.10.0/24).";
     else if (a === null || a <= base || a >= base + size - 1) pb = em + " : l'adresse de pfSense doit être dans " + cidr + ".";
-    else if (r.querySelector(".pfDh").checked) {
-      const [x, y] = r.querySelector(".pfRange").value.split("-").map((v) => ip4(v.trim()));
-      if (x === null || y === null || x <= base || y >= base + size - 1) pb = em + " : plage DHCP « début-fin » dans " + cidr + ".";
-      else if (x > y) pb = em + " : le début de la plage DHCP est après la fin.";
-      else if (a >= x && a <= y) pb = em + " : la plage DHCP contient l'adresse de pfSense.";
-    }
+    else if (r.querySelector(".pfMode").value) pb = dhProblem(em, cidr, ipv, r.querySelector(".pfMode").value, r.querySelector(".pfRange").value, r.querySelector(".pfRelay").value);
     seen.add(br);
   }
+  if (!pb) pb = dhMix(rows.map((r) => r.querySelector(".pfMode").value));
   for (const id of ["pfErr", "pfDlgErr"]) { $(id).hidden = !pb; $(id).textContent = pb; }
   $("cGo").disabled = !!pb; $("cGo").title = pb;
   pfSummary();
 }
+// dhProblem : serveur DHCP (plage dans le réseau, sans l'adresse de pfSense) ou relais (adresse hors du réseau)
+function dhProblem(em, cidr, ipv, mode, rng, relay) {
+  const [net, bits] = cidr.split("/"), base = ip4(net || ""), size = 2 ** (32 - Number(bits)), a = ip4(ipv);
+  if (mode === "serveur") {
+    const [x, y] = rng.split("-").map((v) => ip4((v || "").trim()));
+    if (x === null || y === null || x <= base || y >= base + size - 1) return em + " : plage DHCP « début-fin » dans " + cidr + ".";
+    if (x > y) return em + " : le début de la plage DHCP est après la fin.";
+    if (a >= x && a <= y) return em + " : la plage DHCP contient l'adresse de pfSense.";
+  }
+  if (mode === "relais") {
+    const r = ip4(relay.trim());
+    if (r === null) return em + " : indiquez l'adresse du serveur DHCP à relayer.";
+    if (r >= base && r < base + size) return em + " : le serveur DHCP " + relay.trim() + " est sur ce même réseau, le relais est inutile.";
+  }
+  return "";
+}
+// dhMix : pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps (sur des cartes différentes)
+const dhMix = (modes) => (modes.includes("serveur") && modes.includes("relais")
+  ? "pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps : choisissez l'un ou l'autre." : "");
 $("cModel").addEventListener("change", () => { // ressources proposées selon le système du modèle
   const pf = isPfModel();
   $("cCpu").value = pf ? 2 : 1; $("cMem").value = 1; updateInfo();
@@ -1745,12 +1862,41 @@ const zoneOf = (b) => b.parentElement && b.parentElement.dataset.zone;
 const blocksIn = (zone) => [...zone.children].filter((c) => c.dataset && c.dataset.block);
 function readLayout() {
   const zones = {};
+  const w = colWidth();
   for (const z of ROOT.querySelectorAll("[data-zone]")) zones[z.dataset.zone] = blocksIn(z).map((b) => b.dataset.block);
   if (!zones.audit.length && layout && layout.zones.audit) zones.audit = layout.zones.audit; // audit pas encore affiché
   const masques = [...ROOT.querySelectorAll("[data-block].blk-hidden")].map((b) => b.dataset.block);
   if (layout && !ROOT.querySelector("#aGrid [data-block]")) for (const m of layout.masques || []) if (m.startsWith("a-") && !masques.includes(m)) masques.push(m);
-  return { version: 1, zones, masques };
+  const out = { version: 1, zones, masques };
+  if (w) out.gauche_px = w;
+  return out;
 }
+// Largeur de la colonne de gauche réglée en mode disposition (0 = largeur par défaut, 340 à 420 pixels)
+let colW = 0;
+const colWidth = () => colW;
+function setColWidth(w) {
+  colW = w || 0;
+  const lay = ROOT.querySelector(".layout");
+  if (lay) { if (colW) lay.style.setProperty("--colg", colW + "px"); else lay.style.removeProperty("--colg"); }
+  placeSplit();
+}
+// Poignée : glisser pour élargir une colonne (la droite garde au moins 420 pixels) ; double-clic = largeur par défaut
+const split = el("div", { class: "colsplit", title: "Glisser pour régler la largeur des colonnes (double-clic : largeur par défaut)" });
+function placeSplit() {
+  const lay = ROOT.querySelector(".layout"), left = lay && lay.querySelector('[data-zone="gauche"]');
+  if (!left) return;
+  if (split.parentElement !== lay) lay.append(split);
+  split.style.left = (left.offsetWidth + 10) + "px";
+}
+split.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault(); split.setPointerCapture(ev.pointerId); split.classList.add("drag");
+  const lay = ROOT.querySelector(".layout"), r = lay.getBoundingClientRect();
+  const move = (e) => setColWidth(Math.round(Math.max(280, Math.min(e.clientX - r.left - 10, r.width - 20 - 420))));
+  const up = () => { split.classList.remove("drag"); split.removeEventListener("pointermove", move); split.removeEventListener("pointerup", up); saveLayout(); };
+  split.addEventListener("pointermove", move); split.addEventListener("pointerup", up);
+});
+split.addEventListener("dblclick", () => { setColWidth(0); saveLayout(); });
+window.addEventListener("resize", placeSplit);
 // Range une zone selon la disposition enregistrée ; les blocs inconnus de la disposition restent à la fin.
 function applyZone(name, lay) {
   lay = lay || layout;
@@ -1764,7 +1910,7 @@ function applyZone(name, lay) {
   for (const b of blocksIn(zone)) if (!ids.includes(b.dataset.block)) zone.append(b);
   for (const b of blocksIn(zone)) b.classList.toggle("blk-hidden", (lay.masques || []).includes(b.dataset.block));
 }
-function applyLayout(lay) { for (const z of ["jauges", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); fixBas(); }
+function applyLayout(lay) { for (const z of ["jauges", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); setColWidth((lay && lay.gauche_px) || 0); fixBas(); }
 // Zone du bas sans bloc visible : sans marge (le bloc des mises à jour est caché tant qu'il n'est pas chargé)
 function fixBas() {
   const z = ROOT.querySelector('[data-zone="bas"]');
@@ -1836,7 +1982,7 @@ function setEditing(on) {
   (VMF ? VMF.host : document.body).classList.toggle("editing", on);
   $("layoutBar").hidden = !on; $("layoutSaved").textContent = "";
   $("layoutBtn").setAttribute("aria-pressed", String(on));
-  if (on) decorate();
+  if (on) { decorate(); placeSplit(); }
   else for (const b of ROOT.querySelectorAll("[data-block]")) { b.draggable = false; const bar = b.querySelector(":scope > .blkbar"); if (bar) bar.remove(); }
 }
 $("layoutBtn").addEventListener("click", () => setEditing(!editing));

@@ -15,10 +15,11 @@ import (
 
 // routerOn : un pfSense présent sur un réseau.
 type routerOn struct {
-	VMID int    `json:"vmid"`
-	Name string `json:"nom"`
-	IP   string `json:"ip"`
-	DHCP string `json:"dhcp,omitempty"`
+	VMID  int    `json:"vmid"`
+	Name  string `json:"nom"`
+	IP    string `json:"ip"`
+	DHCP  string `json:"dhcp,omitempty"`
+	Relay string `json:"relais,omitempty"` // relais DHCP vers ce serveur
 }
 
 // netRow : un réseau interne tel que l'affiche la page (un pont, son adressage, les pfSense qui y sont).
@@ -59,7 +60,7 @@ func internalNets(cfg pve.Config, guests []pve.Guest) []netRow {
 		for _, f := range cfg.PfSenses[id].Ifaces {
 			r := get(f.Bridge)
 			r.CIDR = f.CIDR
-			r.Routers = append(r.Routers, routerOn{VMID: id, Name: live[id].Name, IP: f.IP, DHCP: f.DHCP})
+			r.Routers = append(r.Routers, routerOn{VMID: id, Name: live[id].Name, IP: f.IP, DHCP: f.DHCP, Relay: f.Relay})
 		}
 	}
 	for b := range cfg.BridgeNames {

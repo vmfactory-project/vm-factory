@@ -30,6 +30,13 @@ const PfStateDir = "/var/db/labinit"
 // l'adressage de ses réseaux pour plan.Resolve (passerelle = adresse de pfSense, plage DHCP éventuelle).
 // Plusieurs pfSense peuvent partager un pont, avec le même réseau, des adresses différentes et un seul DHCP.
 func routerPlan(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIface) ([]model.Subnet, []pve.PfIface, error) {
+	return checkPf(cfg, guests, wan, ifs, 0)
+}
+
+// checkPf : vérification des cartes d'un pfSense ; self = numéro du pfSense déjà créé que l'on modifie (ignoré
+// parmi les « autres pfSense » du pont), 0 pour un nouveau. Chaque carte a au plus un serveur DHCP OU un relais
+// DHCP, et pfSense n'accepte pas les deux à la fois sur des cartes différentes.
+func checkPf(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIface, self int) ([]model.Subnet, []pve.PfIface, error) {
 	if !pve.ValidBridgeName(wan) {
 		return nil, nil, fmt.Errorf("pont WAN invalide « %s »", wan)
 	}
@@ -44,6 +51,7 @@ func routerPlan(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIfac
 	seen := map[string]bool{}
 	for i, f := range ifs {
 		f.Bridge, f.CIDR, f.IP, f.DHCP = strings.TrimSpace(f.Bridge), strings.TrimSpace(f.CIDR), strings.TrimSpace(f.IP), strings.ReplaceAll(f.DHCP, " ", "")
+		f.Relay = strings.TrimSpace(f.Relay)
 		lbl := fmt.Sprintf("carte em%d (%s)", i+1, f.Bridge)
 		switch {
 		case !pve.ValidBridgeName(f.Bridge):
@@ -57,7 +65,20 @@ func routerPlan(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIfac
 		if err := pve.CheckSubnet(f.CIDR, f.IP); err != nil {
 			return nil, nil, fmt.Errorf("%s : %v", lbl, err)
 		}
-		if other, ok := netOf(cfg, guests, f.Bridge); ok {
+		if f.DHCP != "" && f.Relay != "" {
+			return nil, nil, fmt.Errorf("%s : serveur DHCP ou relais DHCP, pas les deux", lbl)
+		}
+		if f.Relay != "" {
+			a, err := netip.ParseAddr(f.Relay)
+			if err != nil || !a.Is4() {
+				return nil, nil, fmt.Errorf("%s : adresse du serveur DHCP à relayer invalide « %s »", lbl, f.Relay)
+			}
+			if inCIDR(f.Relay, f.CIDR) {
+				return nil, nil, fmt.Errorf("%s : le serveur DHCP %s est sur ce même réseau, le relais est inutile", lbl, f.Relay)
+			}
+		}
+		if other, ok := netOf(cfg, guests, f.Bridge); ok && othersThan(other.Routers, self) != nil {
+			other.Routers = othersThan(other.Routers, self)
 			if other.CIDR != f.CIDR {
 				return nil, nil, fmt.Errorf("%s : ce pont porte déjà le réseau %s (pfSense %s) : même réseau obligatoire", lbl, other.CIDR, other.Routers[0].Name)
 			}
@@ -65,8 +86,12 @@ func routerPlan(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIfac
 				if r.IP == f.IP {
 					return nil, nil, fmt.Errorf("%s : l'adresse %s est déjà celle de %s sur ce réseau", lbl, f.IP, r.Name)
 				}
-				if r.DHCP != "" && f.DHCP != "" {
-					return nil, nil, fmt.Errorf("%s : %s distribue déjà les adresses de ce réseau (DHCP) : un seul serveur DHCP par réseau", lbl, r.Name)
+				if (r.DHCP != "" || r.Relay != "") && (f.DHCP != "" || f.Relay != "") {
+					what := "serveur DHCP"
+					if r.Relay != "" {
+						what = "relais DHCP"
+					}
+					return nil, nil, fmt.Errorf("%s : %s a déjà un %s sur ce réseau : un seul serveur ou relais DHCP par réseau", lbl, r.Name, what)
 				}
 				if r.DHCP != "" && inRange(f.IP, r.DHCP) {
 					return nil, nil, fmt.Errorf("%s : l'adresse %s est dans la plage DHCP de %s (%s)", lbl, f.IP, r.Name, r.DHCP)
@@ -80,7 +105,7 @@ func routerPlan(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIfac
 				return nil, nil, fmt.Errorf("%s : plage DHCP invalide « %s » (début-fin, deux adresses du réseau %s)", lbl, f.DHCP, f.CIDR)
 			}
 			if other, ok := netOf(cfg, guests, f.Bridge); ok {
-				for _, r := range other.Routers {
+				for _, r := range othersThan(other.Routers, self) {
 					if inRange(r.IP, f.DHCP) {
 						return nil, nil, fmt.Errorf("%s : la plage DHCP contient l'adresse de %s (%s)", lbl, r.Name, r.IP)
 					}
@@ -88,10 +113,34 @@ func routerPlan(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIfac
 			}
 			sn.DHCPFrom, sn.DHCPTo = from, to
 		}
+		sn.Relay = f.Relay
 		out = append(out, sn)
 		clean = append(clean, f)
 	}
+	var dh, rl string
+	for i, f := range clean {
+		if f.DHCP != "" && dh == "" {
+			dh = fmt.Sprintf("em%d", i+1)
+		}
+		if f.Relay != "" && rl == "" {
+			rl = fmt.Sprintf("em%d", i+1)
+		}
+	}
+	if dh != "" && rl != "" {
+		return nil, nil, fmt.Errorf("pfSense n'accepte pas son serveur DHCP (%s) et le relais DHCP (%s) en même temps : choisissez l'un ou l'autre", dh, rl)
+	}
 	return out, clean, nil
+}
+
+// othersThan : les pfSense d'un réseau sauf celui que l'on modifie (nil s'il n'en reste aucun).
+func othersThan(rs []routerOn, self int) []routerOn {
+	var out []routerOn
+	for _, r := range rs {
+		if r.VMID != self {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // inRange : l'adresse est-elle dans la plage « début-fin » ?

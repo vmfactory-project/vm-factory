@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -115,7 +116,7 @@ func pfsenseCase(t *testing.T, level string) {
 	// Deuxième pfSense partageant lab2 (réseau de transit), WAN derrière A (lab1)
 	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.1", "")), "déjà celle de")
 	refuse(pf("pfb", "lab1", card("lab2", "10.10.99.0/24", "10.10.99.1", "")), "même réseau obligatoire")
-	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.2", "10.10.20.50-10.10.20.60")), "un seul serveur DHCP")
+	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.2", "10.10.20.50-10.10.20.60")), "un seul serveur ou relais")
 	refuse(pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.150", "")), "plage DHCP de")
 	b := wait(call("POST", "/api/vm/creer", pf("pfb", "lab1", card("lab2", "10.10.20.0/24", "10.10.20.2", "")+","+card("lab3", "10.10.30.0/24", "10.10.30.1", ""))))
 	if b.State != "ok" || fake.Conf(b.VMID, "net0") != "e1000,bridge=lab1" {
@@ -163,5 +164,63 @@ func pfsenseCase(t *testing.T, level string) {
 	}
 	if v3 := wait(call("POST", "/api/vm/creer", linux("srv-b", "lab3", "", "auto"))); v3.State != "ok" || !strings.Contains(fake.Conf(v3.VMID, "description"), "10.10.30.10") {
 		t.Fatalf("VM sur lab3 : %+v", v3)
+	}
+	// Serveur et relais DHCP d'un pfSense existant (2i.9)
+	dh := func(vmid int, cartes string) string {
+		return `{"srv":"demo","vmid":` + strconv.Itoa(vmid) + `,"cartes":[` + cartes + `]}`
+	}
+	refuseDH := func(body, want string) {
+		t.Helper()
+		if w := call("POST", "/api/serveurs/pfsense-dhcp", body); w.Code != 400 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("DHCP : attendu un refus « %s » : %d %s", want, w.Code, w.Body.String())
+		}
+	}
+	refuseDH(dh(a.VMID, `{"relais":"10.10.30.5"},{"dhcp":"10.10.20.100-10.10.20.199"}`), "en même temps")
+	refuseDH(dh(a.VMID, `{"relais":"10.10.10.7"},{}`), "même réseau")
+	refuseDH(dh(a.VMID, `{"dhcp":"10.10.10.50-10.10.10.60","relais":"10.10.30.5"},{}`), "pas les deux")
+	refuseDH(dh(b.VMID, `{"relais":"10.10.10.50"},{}`), "un seul serveur ou relais")
+	refuseDH(dh(b.VMID, `{}`), "2 cartes")
+	if r := wait(call("POST", "/api/serveurs/pfsense-dhcp", dh(b.VMID, `{},{"relais":"10.10.10.50"}`))); r.State != "ok" || !strings.Contains(r.Message, "pfSense :") {
+		t.Fatalf("relais sur B : %+v", r)
+	}
+	back, _ = pve.LoadConfig(file)
+	if back.PfSenses[b.VMID].Ifaces[1].Relay != "10.10.10.50" || back.PfSenses[b.VMID].Ifaces[0].IP != "10.10.20.2" {
+		t.Fatalf("relais non enregistré : %+v", back.PfSenses[b.VMID])
+	}
+	if level == "" && len(fake.ISOs()) != 0 {
+		t.Fatalf("CD de modification resté sur le stockage : %v", fake.ISOs())
+	}
+	if v4 := wait(call("POST", "/api/vm/creer", linux("cli-b", "lab3", "", "dhcp"))); v4.State != "ok" {
+		t.Fatalf("VM en DHCP relayé sur lab3 : %+v", v4)
+	}
+	// Création d'un pfSense avec relais : mélange refusé, relais seul accepté et noté
+	cardR := func(bridge, cidr, ip, relay string) string {
+		return `{"pont":"` + bridge + `","cidr":"` + cidr + `","ip":"` + ip + `","relais":"` + relay + `"}`
+	}
+	refuse(pf("pfc", "", cardR("lab4", "10.10.40.0/24", "10.10.40.1", "10.10.10.50")+","+card("lab5", "10.10.50.0/24", "10.10.50.1", "10.10.50.100-10.10.50.199")), "en même temps")
+	c := wait(call("POST", "/api/vm/creer", pf("pfc", "", cardR("lab4", "10.10.40.0/24", "10.10.40.1", "10.10.10.50"))))
+	back, _ = pve.LoadConfig(file)
+	if c.State != "ok" || back.PfSenses[c.VMID].Ifaces[0].Relay != "10.10.10.50" {
+		t.Fatalf("pfSense C avec relais : %+v %+v", c, back.PfSenses[c.VMID])
+	}
+}
+
+// TestLabRouterRelay : le relais DHCP demandé à la création est dans le config.xml de pfSense.
+func TestLabRouterRelay(t *testing.T) {
+	r := CreateRequest{Name: "pf", CPUs: 2, MemGB: 1, Password: "exemple", Domain: "maison.internal"}
+	_, ifs, err := checkPf(pve.Config{}, nil, "vmbr0", []pve.PfIface{
+		{Bridge: "lab1", CIDR: "10.10.10.0/24", IP: "10.10.10.1"},
+		{Bridge: "lab2", CIDR: "10.10.20.0/24", IP: "10.10.20.1", Relay: "10.10.10.5"}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subnets, _, _ := routerPlan(pve.Config{}, nil, "vmbr0", ifs)
+	v, _, err := labRouter(r, subnets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := string(v.ConfigFiles["config.xml"])
+	if !strings.Contains(x, "<dhcrelay>") || !strings.Contains(x, "<interface>opt1</interface>") || !strings.Contains(x, "<server>10.10.10.5</server>") {
+		t.Fatalf("relais absent du config.xml")
 	}
 }

@@ -20,8 +20,9 @@ import (
 type PfIface struct {
 	Bridge string `json:"pont"`
 	CIDR   string `json:"cidr"`
-	IP     string `json:"ip"`             // adresse de pfSense sur ce réseau
-	DHCP   string `json:"dhcp,omitempty"` // plage « début-fin » de son serveur DHCP (vide = aucun)
+	IP     string `json:"ip"`               // adresse de pfSense sur ce réseau
+	DHCP   string `json:"dhcp,omitempty"`   // plage « début-fin » de son serveur DHCP (vide = aucun)
+	Relay  string `json:"relais,omitempty"` // relais DHCP : adresse du serveur DHCP vers lequel relayer (vide = aucun)
 }
 
 // PfSense : un pfSense de VM Factory : pont de sa carte WAN (em0) et ses cartes LAN.
@@ -30,11 +31,16 @@ type PfSense struct {
 	Ifaces []PfIface `json:"cartes"`
 }
 
-// String : forme du fichier de configuration, « wan=vmbr0;em1=et161a|10.10.10.0/24|10.10.10.1|10.10.10.100-10.10.10.199 ».
+// String : forme du fichier de configuration, « wan=vmbr0;em1=et161a|10.10.10.0/24|10.10.10.1|10.10.10.100-10.10.10.199 »
+// (un 5e champ, l'adresse du serveur DHCP relayé, seulement s'il y a un relais).
 func (p PfSense) String() string {
 	parts := []string{"wan=" + p.WAN}
 	for i, f := range p.Ifaces {
-		parts = append(parts, fmt.Sprintf("em%d=%s|%s|%s|%s", i+1, f.Bridge, f.CIDR, f.IP, f.DHCP))
+		x := fmt.Sprintf("em%d=%s|%s|%s|%s", i+1, f.Bridge, f.CIDR, f.IP, f.DHCP)
+		if f.Relay != "" {
+			x += "|" + f.Relay
+		}
+		parts = append(parts, x)
 	}
 	return strings.Join(parts, ";")
 }
@@ -52,10 +58,14 @@ func ParsePfSense(s string) (PfSense, error) {
 			continue
 		}
 		f := strings.Split(v, "|")
-		if !strings.HasPrefix(k, "em") || len(f) != 4 {
+		if !strings.HasPrefix(k, "em") || (len(f) != 4 && len(f) != 5) {
 			return p, fmt.Errorf("carte illisible « %s »", part)
 		}
-		p.Ifaces = append(p.Ifaces, PfIface{Bridge: f[0], CIDR: f[1], IP: f[2], DHCP: f[3]})
+		pi := PfIface{Bridge: f[0], CIDR: f[1], IP: f[2], DHCP: f[3]}
+		if len(f) == 5 {
+			pi.Relay = f[4]
+		}
+		p.Ifaces = append(p.Ifaces, pi)
 	}
 	if p.WAN == "" || len(p.Ifaces) == 0 {
 		return p, fmt.Errorf("pont WAN ou cartes LAN absents")

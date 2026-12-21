@@ -34,10 +34,13 @@ type VM struct {
 	previous string
 	pending  []string          // paquets à mettre à jour (simulés)
 	reboot   bool              // redémarrage demandé après une mise à jour du noyau
+	rebooted bool              // redémarrée depuis son dernier démarrage (NetNeedsReboot)
 	snaps    []string          // instantanés
 	conf     map[string]string // réglages posés par PUT config (net0, description…)
 	majStart time.Time         // mise à jour détachée en cours (2g.10) : début ; zéro = aucune
 	files    map[string]string // fichiers écrits par l'agent invité (agent/file-write)
+	pfInst   string            // pfSense : instance et adresse LAN une fois lues (gardées si le CD change)
+	pfLan    string
 }
 
 // exec : une commande lancée par l'agent invité (agent/exec), terminée après « dure ».
@@ -84,7 +87,10 @@ type Fake struct {
 	user         string
 	AgentIP      time.Duration // délai avant que l'agent invité donne une adresse après le démarrage
 	AgentDone    time.Duration // délai avant que l'agent VM Factory ait fini sa configuration
-	Lag          time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
+	// NetNeedsReboot : la carte d'une VM n'a son adresse qu'après un redémarrage (modèle dont l'agent écrit le
+	// profil réseau quand NetworkManager tourne déjà : profil lu seulement au démarrage suivant)
+	NetNeedsReboot bool
+	Lag            time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
 	// Comptes et droits (droits.go)
 	roles       map[string]map[string]bool
 	users       map[string]bool
@@ -348,14 +354,14 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		reply(w, out)
 	case what == "status/start" && r.Method == http.MethodPost:
 		v.previous, v.changed = v.Status, now
-		v.Status, v.booted, v.reboot = "running", now, false
+		v.Status, v.booted, v.reboot, v.rebooted = "running", now, false, false
 		reply(w, f.addTask("qmstart", id))
 	case what == "status/reboot" && r.Method == http.MethodPost:
 		if v.Status != "running" {
 			fail(w, 500, "VM is not running")
 			return
 		}
-		v.booted = now
+		v.booted, v.rebooted = now, true
 		reply(w, f.addTask("qmreboot", id))
 	case (what == "status/shutdown" || what == "status/stop") && r.Method == http.MethodPost:
 		v.previous, v.changed = v.Status, now
@@ -377,7 +383,9 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		}
 		ifs := []map[string]interface{}{
 			{"name": "lo", "ip-addresses": []map[string]string{{"ip-address": "127.0.0.1", "ip-address-type": "ipv4"}}},
-			{"name": "ens18", "ip-addresses": []map[string]string{{"ip-address": fmt.Sprintf("192.0.2.%d", 50+id-8000), "ip-address-type": "ipv4"}}},
+		}
+		if !f.NetNeedsReboot || v.rebooted {
+			ifs = append(ifs, map[string]interface{}{"name": "ens18", "ip-addresses": []map[string]string{{"ip-address": fmt.Sprintf("192.0.2.%d", 50+id-8000), "ip-address-type": "ipv4"}}})
 		}
 		// pfSense configuré (instance installée et redémarré depuis) : adresses de ses LAN, d'après son config.xml
 		if _, lan := f.pfState(v); lan != "" && now.Sub(v.booted) >= f.AgentDone {
@@ -520,6 +528,10 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 			} else {
 				fail(w, 500, "guest-file-open failed: No such file or directory")
 			}
+			return
+		}
+		if r.Form.Get("file") == "/var/log/labinit.log" {
+			reply(w, map[string]interface{}{"content": f.pfPatchLog(v)})
 			return
 		}
 		log := "lab-init : démarrage\n"
@@ -678,10 +690,25 @@ func (f *Fake) pfState(v *VM) (instance, lan string) {
 		src = f.isoData[strings.SplitN(v.cdrom[i+5:], ",", 2)[0]]
 	}
 	if m := reFakeInstance.FindSubmatch(src); m != nil {
-		instance = string(m[1])
+		v.pfInst = string(m[1])
 	}
 	if m := reFakeLan.FindSubmatch(src); m != nil {
-		lan = string(m[1])
+		v.pfLan = string(m[1])
 	}
-	return instance, lan
+	return v.pfInst, v.pfLan
+}
+
+var reFakePatch = regexp.MustCompile(`VMF_PATCH_ID='([^']+)'`)
+
+// pfPatchLog : journal de labinit.sh d'un pfSense, avec la modification reçue (CD ou agent invité) appliquée.
+func (f *Fake) pfPatchLog(v *VM) string {
+	log := "2026-01-01 00:00:00 Nouvelle instance : installation de config.xml\n"
+	src := []byte(v.files["/var/db/labinit/incoming.patch.env"])
+	if i := strings.Index(v.cdrom, ":iso/"); i >= 0 {
+		src = append(src, f.isoData[strings.SplitN(v.cdrom[i+5:], ",", 2)[0]]...)
+	}
+	for _, m := range reFakePatch.FindAllSubmatch(src, -1) {
+		log += "2026-01-01 00:00:01 Modification " + string(m[1]) + " : essai\n2026-01-01 00:00:02   OK : modification simulée\n"
+	}
+	return log
 }

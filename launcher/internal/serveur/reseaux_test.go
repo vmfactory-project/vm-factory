@@ -89,3 +89,37 @@ func createInterrupted(t *testing.T, del bool) {
 		t.Fatal("VM toujours marquée occupée")
 	}
 }
+
+// TestCreateNetNeedsReboot : agent du modèle qui écrit le profil réseau trop tard (carte sans adresse jusqu'au
+// redémarrage) → VM Factory redémarre la VM une fois et la création aboutit.
+func TestCreateNetNeedsReboot(t *testing.T) {
+	fake := fauxpve.New("vmfactory@pve!demo", "00000000-0000-0000-0000-000000000000")
+	fake.Lag, fake.AgentIP, fake.AgentDone, fake.NetNeedsReboot = 0, 0, 0, true
+	ts := httptest.NewUnstartedServer(fake)
+	ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+	ts.StartTLS()
+	defer ts.Close()
+	cfg := pve.Config{Name: "Démo", URL: ts.URL, Node: "pve", Pool: "vmfactory", ISOStorage: "local", VMStorage: "local-lvm",
+		TokenID: "vmfactory@pve!demo", TokenSecret: "00000000-0000-0000-0000-000000000000",
+		Fingerprint: pve.Fingerprint(ts.Certificate().Raw), WANBridge: "vmbr0", VMIDMin: 8000, VMIDMax: 8999}
+	jobs := NewJobs()
+	jobs.Poll, jobs.AgentWait = 10*time.Millisecond, 20*time.Second
+	p := Proxmox{ID: "demo", Client: pve.New(cfg)}
+	job, err := jobs.Create(p, "admin", CreateRequest{Server: "demo", Template: 9001, Name: "fixe", CPUs: 1, MemGB: 1,
+		User: "alex", Domain: "maison.internal", Password: "exemple"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res Job
+	for i := 0; i < 1500 && res.State == ""; i++ {
+		for _, x := range jobs.Snapshot("demo") {
+			if x.ID == job.ID && x.State != "en_cours" {
+				res = x
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if res.State != "ok" || !strings.Contains(res.Message, "prête") {
+		t.Fatalf("création non aboutie après redémarrage : %+v", res)
+	}
+}
