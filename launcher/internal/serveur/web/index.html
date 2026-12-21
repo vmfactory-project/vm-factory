@@ -486,7 +486,7 @@
     <p class="small" id="pfDlgErr" style="margin:8px 0 0; color:var(--bad)" hidden></p>
     <p class="small mute" style="margin:8px 0 0">La carte em1 porte l'interface web de pfSense. Un pont peut être partagé avec un autre pfSense
       (réseau de transit) : même réseau, adresse différente, un seul serveur ou relais DHCP par réseau. Choisissez des ponts <b>isolés</b> (sans DHCP de votre box ni d'un tiers).
-      Le nom lisible sert seulement dans VM Factory.</p>
+      Le nom lisible est aussi donné à l'interface dans pfSense, qui n'accepte que lettres, chiffres et « _ » : « Lan-Server » y devient « Lan_Server ».</p>
     <p class="small mute" style="margin:6px 0 0">DHCP : <b>Serveur DHCP de pfSense</b> distribue les adresses de la plage ; <b>Relais DHCP</b> transmet les demandes
       à un serveur DHCP d'un autre réseau (ex. un Windows Server sur Lan-Server). pfSense ne fait pas les deux à la fois : c'est l'un ou l'autre pour toutes ses cartes.</p>
   </dialog>

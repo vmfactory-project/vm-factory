@@ -29,6 +29,9 @@ mount_cd() {
     umount "$MNT" 2>/dev/null
     for d in /dev/cd0 /dev/cd1 /dev/cd2 /dev/acd0; do
         [ -e "$d" ] || continue
+        # lecteur vide (CD éjecté par Proxmox) : pas d'essai de montage, qui écrirait « g_vfs_done() … ENXIO » sur
+        # la console toutes les 20 s. camcontrol interroge le lecteur sans message du noyau.
+        case "$d" in /dev/cd*) if [ -x /sbin/camcontrol ] && ! /sbin/camcontrol tur "${d#/dev/}" >/dev/null 2>&1; then continue; fi ;; esac
         mount_cd9660 "$d" "$MNT" 2>/dev/null || continue
         if [ -f "$MNT/lab.env" ] || [ -f "$MNT/patch.env" ]; then return 0; fi
         umount "$MNT" 2>/dev/null

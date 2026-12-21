@@ -51,7 +51,7 @@ func checkPf(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIface, 
 	}
 	var out []model.Subnet
 	var clean []pve.PfIface
-	seen := map[string]bool{}
+	seen, used := map[string]bool{}, map[string]bool{"WAN": true}
 	for i, f := range ifs {
 		f.Bridge, f.CIDR, f.IP, f.DHCP = strings.TrimSpace(f.Bridge), strings.TrimSpace(f.CIDR), strings.TrimSpace(f.IP), strings.ReplaceAll(f.DHCP, " ", "")
 		f.Relay = strings.TrimSpace(f.Relay)
@@ -101,7 +101,7 @@ func checkPf(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIface, 
 				}
 			}
 		}
-		sn := model.Subnet{Name: fmt.Sprintf("lan%d", i+1), CIDR: f.CIDR, Gateway: f.IP}
+		sn := model.Subnet{Name: pfDescr(cfg.BridgeNames[f.Bridge], i, used), CIDR: f.CIDR, Gateway: f.IP}
 		if f.DHCP != "" {
 			from, to, ok := strings.Cut(f.DHCP, "-")
 			if !ok || !inCIDR(from, f.CIDR) || !inCIDR(to, f.CIDR) {
@@ -133,6 +133,41 @@ func checkPf(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIface, 
 		return nil, nil, fmt.Errorf("pfSense n'accepte pas son serveur DHCP (%s) et le relais DHCP (%s) en même temps : choisissez l'un ou l'autre", dh, rl)
 	}
 	return out, clean, nil
+}
+
+// pfDescr : nom de l'interface dans pfSense (« descr » de config.xml) tiré du nom lisible du réseau : pfSense
+// n'accepte que lettres, chiffres et « _ » (« Lan-Server » devient « Lan_Server », accents retirés), pas un nom
+// fait seulement de chiffres, ni deux fois le même nom. Sans nom lisible : lan1, lan2… (LAN1, LAN2 dans pfSense).
+func pfDescr(label string, i int, used map[string]bool) string {
+	var b strings.Builder
+	for _, r := range strings.NewReplacer("à", "a", "â", "a", "ä", "a", "é", "e", "è", "e", "ê", "e", "ë", "e", "î", "i", "ï", "i",
+		"ô", "o", "ö", "o", "ù", "u", "û", "u", "ü", "u", "ç", "c", "ÿ", "y", "À", "A", "Â", "A", "É", "E", "È", "E", "Ê", "E",
+		"Î", "I", "Ô", "O", "Ù", "U", "Û", "U", "Ç", "C", "œ", "oe", "Œ", "OE", "æ", "ae", "Æ", "AE").Replace(strings.TrimSpace(label)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('_')
+		}
+	}
+	name := strings.Trim(b.String(), "_")
+	for strings.Contains(name, "__") {
+		name = strings.ReplaceAll(name, "__", "_")
+	}
+	if len(name) > 24 {
+		name = strings.TrimRight(name[:24], "_")
+	}
+	if name == "" {
+		name = fmt.Sprintf("lan%d", i+1)
+	} else if strings.Trim(name, "0123456789") == "" {
+		name = "LAN_" + name
+	}
+	base := name
+	for k := 2; used[strings.ToUpper(name)]; k++ {
+		name = fmt.Sprintf("%s_%d", base, k)
+	}
+	used[strings.ToUpper(name)] = true
+	return name
 }
 
 // othersThan : les pfSense d'un réseau sauf celui que l'on modifie (nil s'il n'en reste aucun).

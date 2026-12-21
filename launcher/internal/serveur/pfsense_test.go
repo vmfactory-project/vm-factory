@@ -217,12 +217,15 @@ func TestLabRouterRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	subnets, _, _ := routerPlan(pve.Config{}, nil, "vmbr0", ifs)
+	subnets, _, _ := routerPlan(pve.Config{BridgeNames: map[string]string{"lab1": "Lan-Server"}}, nil, "vmbr0", ifs)
 	v, _, err := labRouter(r, subnets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	x := string(v.ConfigFiles["config.xml"])
+	if !strings.Contains(x, "<descr>Lan_Server</descr>") || !strings.Contains(x, "<descr>lan2</descr>") {
+		t.Fatalf("noms des interfaces absents du config.xml")
+	}
 	if !strings.Contains(x, "<dhcrelay>") || !strings.Contains(x, "<interface>opt1</interface>") || !strings.Contains(x, "<server>10.10.10.5</server>") {
 		t.Fatalf("relais absent du config.xml")
 	}
@@ -251,5 +254,17 @@ func TestLabRouterManyCards(t *testing.T) {
 	}
 	if _, _, err := routerPlan(pve.Config{}, nil, "vmbr0", ifs); err == nil || !strings.Contains(err.Error(), "31 cartes") {
 		t.Fatalf("32 cartes LAN acceptées : %v", err)
+	}
+}
+
+// TestPfDescr : noms des interfaces dans pfSense, tirés des noms lisibles des réseaux.
+func TestPfDescr(t *testing.T) {
+	used := map[string]bool{"WAN": true}
+	for _, c := range [][2]string{{"Lan-Server", "Lan_Server"}, {"Réseau élèves", "Reseau_eleves"}, {"", "lan3"}, {"2024", "LAN_2024"},
+		{"wan", "wan_2"}, {"lan server", "lan_server_2"}, {"--", "lan7"}} {
+		i := map[string]int{"": 2, "--": 6}[c[0]]
+		if got := pfDescr(c[0], i, used); got != c[1] {
+			t.Fatalf("pfDescr(%q) = %q, attendu %q", c[0], got, c[1])
+		}
 	}
 }
