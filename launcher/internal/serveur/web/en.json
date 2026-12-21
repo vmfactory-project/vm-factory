@@ -542,7 +542,9 @@
 "Création en cours…": "Creating…",
 "Retour en cours…": "Going back…",
 "Suppression en cours…": "Deleting…",
-"Instantanés des VM": "VM snapshots"
+"Instantanés des VM": "VM snapshots",
+"Cliquez encore pour supprimer cet instantané": "Click again to delete this snapshot",
+"Supprimer cet instantané (confirmation demandée)": "Delete this snapshot (confirmation asked)"
 },
 "patterns": [
 [

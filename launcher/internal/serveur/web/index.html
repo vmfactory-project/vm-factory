@@ -943,6 +943,11 @@ async function openSnaps(v) {
   $("snDlg").showModal();
   await loadSnaps();
 }
+// Premier clic : le bouton demande confirmation pendant 6 s (comme « Supprimer » d'une VM)
+function snArm(key) {
+  snArmed = key; loadSnaps();
+  setTimeout(() => { if (snArmed === key) { snArmed = ""; loadSnaps(); } }, 6000);
+}
 async function loadSnaps() {
   const v = snVM; if (!v) return;
   $("snList").replaceChildren(el("p", { class: "small mute" }, "Chargement…"));
@@ -951,14 +956,17 @@ async function loadSnaps() {
   catch (e) { $("snList").replaceChildren(); return snapMsg(e.message, true); }
   if (!list.length) return $("snList").replaceChildren(el("p", { class: "small mute" }, "Aucun instantané."));
   $("snList").replaceChildren(...list.slice().reverse().map((x) => {
-    const armed = snArmed === x.nom;
+    const armed = snArmed === "revenir:" + x.nom, armedDel = snArmed === "supprimer:" + x.nom;
     const back = el("button", { type: "button", class: "act" + (armed ? " danger armed" : ""), title: armed ? "Cliquez encore : l'état présent de la VM sera perdu" : "Remettre la VM dans cet état (confirmation demandée)" }, armed ? "Confirmer ?" : "Revenir");
     back.addEventListener("click", () => {
-      if (snArmed !== x.nom) { snArmed = x.nom; loadSnaps(); return; }
+      if (!armed) return snArm("revenir:" + x.nom);
       snArmed = ""; snapRun("revenir", x.nom);
     });
-    const del = el("button", { type: "button", class: "act danger" }, "Supprimer");
-    del.addEventListener("click", () => snapRun("supprimer", x.nom));
+    const del = el("button", { type: "button", class: "act danger" + (armedDel ? " armed" : ""), title: armedDel ? "Cliquez encore pour supprimer cet instantané" : "Supprimer cet instantané (confirmation demandée)" }, armedDel ? "Confirmer ?" : "Supprimer");
+    del.addEventListener("click", () => {
+      if (!armedDel) return snArm("supprimer:" + x.nom);
+      snArmed = ""; snapRun("supprimer", x.nom);
+    });
     const wb = el("span", {}, back), wd = el("span", {}, del);
     if (R.lecture_seule || !R.retour_instantane) lockButton(back, needFor("VM.Snapshot.Rollback"));
     if (R.lecture_seule || !R.instantanes) lockButton(del, needFor("VM.Snapshot"));
