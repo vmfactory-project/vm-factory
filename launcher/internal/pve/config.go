@@ -60,7 +60,10 @@ type Config struct {
 	PfSenses map[int]PfSense
 	// BridgeNames : noms lisibles donnés aux ponts dans la page (section [ponts], « et161a = "transit" »).
 	BridgeNames map[string]string
-	legacyPf    struct {
+	// ConsoleURL : adresse de Proxmox pour le NAVIGATEUR (bouton « Console »), si elle diffère de URL, celle que
+	// le serveur VM Factory utilise (ex. adresse Tailscale du nœud pour un accès à distance). Clé url_console.
+	ConsoleURL string
+	legacyPf   struct {
 		vm   int
 		nets []string
 		dhcp map[string]string
@@ -204,7 +207,7 @@ func (c *Config) set(key, val string, isText bool) error {
 		"nom": &c.Name, "vm_storage": &c.VMStorage, "compte_modele": &c.ModelUser,
 		"audit_token_id": &c.AuditTokenID, "audit_token_secret": &c.AuditTokenSecret,
 		"maj_token_id": &c.MajTokenID, "maj_token_secret": &c.MajTokenSecret,
-		"url": &c.URL, "node": &c.Node, "pool": &c.Pool, "iso_storage": &c.ISOStorage,
+		"url": &c.URL, "url_console": &c.ConsoleURL, "node": &c.Node, "pool": &c.Pool, "iso_storage": &c.ISOStorage,
 		"token_id": &c.TokenID, "token_secret": &c.TokenSecret, "fingerprint": &c.Fingerprint, "wan_bridge": &c.WANBridge,
 	}
 	num := map[string]*int{"vmid_min": &c.VMIDMin, "vmid_max": &c.VMIDMax}

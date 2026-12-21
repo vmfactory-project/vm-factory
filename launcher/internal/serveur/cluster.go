@@ -15,6 +15,7 @@ package serveur
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -220,4 +221,40 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// consoleSet : POST /api/serveurs/console {srv, url} — adresse de Proxmox ouverte par le bouton « Console » du
+// navigateur (vide : la même que celle du serveur). Seulement http(s)://hôte[:port], sans chemin.
+func (s *Server) consoleSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		URL    string `json:"url"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	u := strings.TrimRight(strings.TrimSpace(f.URL), "/")
+	if u != "" {
+		if !strings.Contains(u, "://") {
+			u = "https://" + u
+		}
+		u = pve.NormalizeURL(u)
+		if pu, err := url.Parse(u); err != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" || (pu.Path != "" && pu.Path != "/") || strings.ContainsAny(u, "\"\\ ") {
+			writeErr(w, http.StatusBadRequest, "adresse invalide : https://<nom ou adresse du nœud>:8006 (ex. https://192.0.2.10:8006)")
+			return
+		}
+	}
+	cfg := p.Client.Config()
+	cfg.ConsoleURL = u
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]string{"url_console": u})
 }

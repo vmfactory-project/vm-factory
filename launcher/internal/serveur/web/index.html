@@ -281,6 +281,7 @@
   </div></header>
 
   <main>
+    <div id="verWarn" class="note" hidden style="margin-bottom:12px"></div>
     <div id="errBox" class="err" hidden></div>
     <div id="noServer" class="note row" hidden><span>Aucun serveur Proxmox déclaré pour l'instant.</span><button class="btn main" type="button" id="addFirst">Ajouter un serveur</button></div>
 
@@ -331,14 +332,10 @@
             <p class="small" id="cIPErr" style="margin:0; flex-basis:100%; color:var(--bad)" hidden></p>
             <p class="small mute" id="cNetInfo" style="margin:0; flex-basis:100%"></p></div>
           <div class="full" id="pfBox" hidden>
-            <label style="max-width:320px">Carte WAN (em0) : pont<input id="pfWanIn" list="pfBridges" maxlength="32" spellcheck="false"></label>
-            <div class="small" style="color:var(--sub); margin:8px 0 4px">Cartes LAN (em1, em2, em3) : pont, réseau, adresse de pfSense, serveur DHCP facultatif</div>
-            <div id="pfNets"></div>
-            <button type="button" class="btn sm" id="pfAdd" style="margin-top:6px">+ Ajouter une carte</button>
-            <datalist id="pfBridges"></datalist>
-            <p class="small" id="pfErr" style="margin:6px 0 0; color:var(--bad)" hidden></p>
-            <p class="small mute" style="margin:6px 0 0">La carte em1 porte l'interface web de pfSense. Un pont peut être partagé avec un autre pfSense
-              (réseau de transit) : même réseau, adresse différente, un seul serveur DHCP par réseau. Choisissez des ponts <b>isolés</b> (sans DHCP de votre box ni d'un tiers).</p></div>
+            <div class="small" style="color:var(--sub); margin-bottom:4px">Cartes réseau de pfSense</div>
+            <div id="pfSummary"></div>
+            <button type="button" class="btn sm" id="pfOpen" style="margin-top:6px">Configurer les cartes…</button>
+            <p class="small" id="pfErr" style="margin:6px 0 0; color:var(--bad)" hidden></p></div>
           <label class="full">Domaine de la VM <span class="small mute">(nom complet : <span class="mono" id="cFqdn">nom.domaine</span>)</span>
             <input id="cDom" placeholder="vmf.internal" maxlength="100" autocomplete="off" spellcheck="false">
             <span class="small" id="cDomHint"></span></label>
@@ -362,14 +359,6 @@
         <div class="head"><h2>Pare-feu pfSense</h2><span class="small mute" id="pfHead"></span></div>
         <div class="tabs" role="tablist" aria-label="pfSense" id="pfTabs" style="margin-bottom:8px"></div>
         <div id="pfBody"></div>
-      </section>
-      <section class="card" id="netCard" data-block="reseaux">
-        <div class="head"><h2>Réseaux internes</h2><span class="small mute">ponts des pfSense de VM Factory</span></div>
-        <div id="netRows"></div>
-        <div class="row" style="margin-top:10px; gap:8px; justify-content:flex-start; flex-wrap:wrap">
-          <input id="nbBridge" list="pfBridges" placeholder="pont (ex. vmbr1)" maxlength="32" spellcheck="false" style="width:160px" aria-label="Pont à nommer">
-          <input id="nbName" placeholder="nom lisible (ex. transit)" maxlength="30" style="width:200px" aria-label="Nom lisible du pont">
-          <button class="btn sm" type="button" id="nbSave">Nommer ce pont</button><span id="nbErr" class="small" style="color:var(--bad)"></span></div>
       </section>
       <section class="card vms" data-block="vms">
         <div class="head"><h2>Mes VM</h2><span class="small mute" id="poolInfo"></span></div>
@@ -475,6 +464,27 @@
     <h2 id="mjTitle"></h2>
     <div id="mjBody" class="small"></div>
     <div class="row" style="margin-top:16px; justify-content:flex-end; gap:8px"><button class="btn" type="button" id="mjCancel">Annuler</button><button class="btn" type="button" id="mjCheck">Vérifier d'abord</button><button class="btn main" type="button" id="mjGo">Mettre à jour</button></div>
+  </dialog>
+  <!-- Cartes réseau d'un nouveau pfSense (WAN + LAN), ouvertes depuis « Créer une VM » -->
+  <dialog id="pfDlg" aria-labelledby="pfDlgTitle" class="tutodlg">
+    <div class="row"><h2 id="pfDlgTitle" style="flex:1">Cartes réseau de pfSense</h2><button class="btn main" type="button" id="pfDlgOk">Valider</button></div>
+    <label style="max-width:320px; margin-top:8px">Carte WAN (em0) : pont<input id="pfWanIn" list="pfBridges" maxlength="32" spellcheck="false"></label>
+    <div class="small" style="color:var(--sub); margin:12px 0 4px">Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, serveur DHCP facultatif</div>
+    <div id="pfNets"></div>
+    <button type="button" class="btn sm" id="pfAdd" style="margin-top:6px">+ Ajouter une carte</button>
+    <datalist id="pfBridges"></datalist>
+    <p class="small" id="pfDlgErr" style="margin:8px 0 0; color:var(--bad)" hidden></p>
+    <p class="small mute" style="margin:8px 0 0">La carte em1 porte l'interface web de pfSense. Un pont peut être partagé avec un autre pfSense
+      (réseau de transit) : même réseau, adresse différente, un seul serveur DHCP par réseau. Choisissez des ponts <b>isolés</b> (sans DHCP de votre box ni d'un tiers).
+      Le nom lisible sert seulement dans VM Factory.</p>
+  </dialog>
+  <!-- Adresse de Proxmox pour le bouton « Console » (navigateur) -->
+  <dialog id="consDlg" aria-labelledby="consTitle">
+    <div class="row"><h2 id="consTitle" style="flex:1">Adresse de la console</h2><button class="btn" type="button" id="consClose">Fermer</button></div>
+    <p class="small mute" style="margin:6px 0 10px">Adresse de Proxmox ouverte par le bouton « Console », depuis votre navigateur. Utile si vous joignez Proxmox
+      par une autre adresse que le serveur VM Factory (ex. adresse Tailscale du nœud à distance). Vide : la même adresse que le serveur.</p>
+    <label>Adresse<input id="consIn" placeholder="https://192.0.2.10:8006" maxlength="200" spellcheck="false"></label>
+    <div class="row" style="margin-top:10px"><span id="consErr" class="small" style="color:var(--bad); flex:1"></span><button class="btn main" type="button" id="consSave">Enregistrer</button></div>
   </dialog>
   <!-- Instantanés d'une VM (créer, revenir, supprimer) -->
   <dialog id="snDlg" aria-labelledby="snTitle" class="tutodlg">
@@ -715,10 +725,18 @@ let notice = null; // refus d'une action (ex. VM déjà occupée), affiché 15 s
 const dismissed = new Set(); // échecs masqués par l'utilisateur (croix)
 const stepNames = { instantane: "Instantané", creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage" };
 
+// Version de la page, remplacée par celle du lanceur quand la page est intégrée (serveur.PageParts)
+const PAGE_VERSION = "__VMF_PAGE_VERSION__";
 async function start() {
   try {
     const st = await api("/api/etat");
     $("ver").textContent = "version " + st.version;
+    // Page intégrée au lanceur (version remplacée à la compilation) : elle doit être celle du conteneur
+    if (!PAGE_VERSION.startsWith("__") && st.version !== PAGE_VERSION) {
+      $("verWarn").textContent = "Versions différentes : lanceur " + PAGE_VERSION + ", conteneur " + st.version +
+        ". Mettez à jour " + (PAGE_VERSION < st.version ? "le lanceur (nouvel exécutable)" : "le conteneur (--mettre-a-jour)") + " : certaines fonctions peuvent ne pas marcher.";
+      $("verWarn").hidden = false;
+    } else $("verWarn").hidden = true;
     if (st.premierLancement) { $("fCodeWrap").hidden = !st.codeRequis; $("fCode").required = !!st.codeRequis; return show("first"); }
     if (!st.compte) return show("login");
     $("who").textContent = st.compte;
@@ -817,6 +835,15 @@ function renderServerList() {
       } catch (e) { showErrors([e.message], ""); }
     });
     foot.append(roBtn);
+    const cBtn = el("button", { type: "button", title: "Adresse de Proxmox ouverte par le bouton « Console » de votre navigateur" },
+      "Adresse de la console de « " + current.nom + " »…");
+    cBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation(); list.hidden = true;
+      $("consIn").value = (last && last.serveur && last.serveur.url_console) || ""; $("consErr").textContent = "";
+      $("consIn").placeholder = (last && last.serveur && last.serveur.url) || "https://192.0.2.10:8006";
+      $("consDlg").showModal();
+    });
+    foot.append(cBtn);
     const armedNow = Date.now() < removeArmed;
     const rm = el("button", { type: "button", class: "danger" + (armedNow ? " armed" : ""), title: "Retire le serveur de cette page ; rien n'est modifié sur le Proxmox" },
       armedNow ? "Confirmer le retrait de « " + current.nom + " » ?" : "Retirer « " + current.nom + " » de la page");
@@ -951,18 +978,21 @@ function stateCell(label, cls, job) {
 
 function consoleURL(d, v) {
   const q = new URLSearchParams({ console: "kvm", novnc: "1", vmid: String(v.vmid), vmname: v.nom, node: d.serveur.noeud, resize: "off", cmd: "" });
-  return d.serveur.url.replace(/\/+$/, "") + "/?" + q.toString();
+  return (d.serveur.url_console || d.serveur.url).replace(/\/+$/, "") + "/?" + q.toString();
 }
 
 // Préremplissage EN GRISÉ (texte indicatif) : laissé tel quel, il compte comme le choix ; dès qu'on tape, c'est
 // la saisie qui compte. Seul le mot de passe n'a aucune valeur proposée.
 const val = (id) => $(id).value.trim() || $(id).placeholder;
 // Nom proposé : « vm-1 », ou le premier numéro libre (VM existantes et créations en cours).
+let sugVM = "vm-1", sugPf = "pfsense-1";
 function suggestName(d) {
   const taken = new Set(d.vms.map((v) => v.nom));
   for (const j of d.travaux) if (j.action === "creer" && j.etat !== "echec") taken.add(j.nom);
   let n = 1; while (taken.has("vmf-vm-" + n)) n++;
-  $("cName").placeholder = "vm-" + n; domainHint();
+  let m = 1; while (taken.has("vmf-pfsense-" + m)) m++;
+  sugVM = "vm-" + n; sugPf = "pfsense-" + m;
+  $("cName").placeholder = isPfModel() ? sugPf : sugVM; domainHint();
 }
 
 function renderVMs(d) {
@@ -979,12 +1009,13 @@ function renderVMs(d) {
     const on = v.etat === "running";
     const job = jobOf(v.vmid);
     const busy = !!job || !!v.occupee;
+    const creating = !!job && job.action === "creer"; // pendant une création : arrêter ou supprimer reste possible
     const power = el("button", { type: "button", class: "act" }, on ? "Arrêter" : "Démarrer");
-    power.disabled = busy;
+    power.disabled = busy && !(creating && on);
     power.addEventListener("click", () => act(v, on ? "arreter" : "demarrer"));
     const isArmed = armed.vmid === v.vmid && Date.now() < armed.until;
     const del = el("button", { type: "button", class: "act danger" + (isArmed ? " armed" : ""), title: isArmed ? "Cliquez encore pour supprimer définitivement" : "Supprimer la VM (confirmation demandée)" }, isArmed ? "Confirmer ?" : "Supprimer");
-    del.disabled = busy;
+    del.disabled = busy && !creating;
     del.addEventListener("click", () => {
       if (armed.vmid === v.vmid && Date.now() < armed.until) { armed = { vmid: 0, until: 0 }; return act(v, "supprimer"); }
       armed = { vmid: v.vmid, until: Date.now() + 6000 }; renderVMs(last); setTimeout(() => last && renderVMs(last), 6100);
@@ -1033,17 +1064,18 @@ function renderPf(list) {
       " depuis une VM de " + netLabel(p.cartes[0].pont) + " (compte admin)."));
 }
 
+$("consClose").addEventListener("click", () => $("consDlg").close());
+$("consSave").addEventListener("click", async () => {
+  $("consErr").textContent = "";
+  try { await api("/api/serveurs/console", { srv: current.id, url: $("consIn").value.trim() }); $("consDlg").close(); refresh(); }
+  catch (e) { $("consErr").textContent = e.message; }
+});
+
 // --- Réseaux internes : ponts où sont branchés les pfSense (et ponts seulement nommés) ---
 let netList = [];
 // renderNets : cadre « Réseaux internes » + options du champ « Réseau » (box + ponts qui ont au moins un pfSense)
 function renderNets(nets) {
   netList = nets;
-  $("netRows").replaceChildren(...(nets.length ? nets.map((n) => el("div", { class: "line" },
-    el("span", {}, el("b", {}, n.nom || n.pont), n.nom ? el("span", { class: "small mute mono" }, " " + n.pont) : "",
-      el("span", { class: "small mute", style: "display:block" }, n.cidr || "aucun pfSense")),
-    el("span", { class: "small", style: "text-align:right" }, ...(n.pfsense.length ? n.pfsense.map((r) =>
-      el("span", { style: "display:block" }, r.nom + " ", el("span", { class: "mono" }, r.ip), r.dhcp ? el("span", { class: "mute" }, " · DHCP") : "")) : [el("span", { class: "mute" }, "—")]))))
-    : [el("div", { class: "empty" }, "Aucun réseau interne : ils apparaissent quand un pfSense y branche une carte.")]));
   const sel = $("cNet"), keep = sel.value;
   for (const o of [...sel.options]) if (o.value) o.remove();
   for (const n of nets.filter((x) => x.pfsense.length)) sel.append(el("option", { value: n.pont }, (n.nom || n.pont) + " (" + n.cidr + ")"));
@@ -1051,11 +1083,6 @@ function renderNets(nets) {
   addrRow();
   if (isPfModel()) pfMode();
 }
-$("nbSave").addEventListener("click", async () => {
-  $("nbErr").textContent = "";
-  try { await api("/api/serveurs/reseaux", { srv: current.id, pont: val("nbBridge"), nom: val("nbName") }); $("nbBridge").value = ""; $("nbName").value = ""; refresh(); }
-  catch (e) { $("nbErr").textContent = e.message; }
-});
 // Liste des ponts du nœud (suggestions des champs « pont ») : lue une fois par serveur
 let bridgesFor = "";
 async function loadBridges() {
@@ -1227,17 +1254,29 @@ function pfMode() {
   $("pfBox").hidden = !pf; $("cUserWrap").hidden = pf; $("cNetWrap").hidden = pf;
   if (pf) $("cAddrRow").hidden = true;
   $("cPwLabel").textContent = pf ? "Mot de passe du compte « admin » de pfSense (choisi par vous)" : "Mot de passe de ce compte (choisi par vous, aucun mot de passe par défaut)";
-  $("cName").placeholder = pf ? "pfsense" : "vm-1";
+  $("cName").placeholder = pf ? sugPf : sugVM; domainHint();
   $("cGo").textContent = pf ? "Installer pfSense" : "Créer la VM";
   if (!pf) return addrRow();
   loadBridges();
-  if (pfFor !== (current ? current.id : "")) { // nouveau serveur : formulaire remis à zéro, une carte proposée
+  if (pfFor !== (current ? current.id : "")) { // nouveau serveur ou pfSense créé : cartes remises à zéro, une carte proposée
     pfFor = current ? current.id : "";
     $("pfWanIn").value = (last && last.serveur && last.serveur.pont) || "";
     $("pfNets").replaceChildren(); pfAddRow();
   }
   pfCheck();
 }
+// Résumé des cartes dans le formulaire (les cartes se règlent dans la fenêtre « Configurer les cartes… »)
+function pfSummary() {
+  const rows = [...$("pfNets").querySelectorAll(".pfrow")];
+  $("pfSummary").replaceChildren(
+    el("div", { class: "small" }, el("b", { class: "mono" }, "em0"), " WAN — " + (val("pfWanIn") ? netLabel(val("pfWanIn")) : "?")),
+    ...rows.map((r, i) => { const br = r.querySelector(".pfBr").value.trim(), nm = r.querySelector(".pfName").value.trim();
+      return el("div", { class: "small" }, el("b", { class: "mono" }, "em" + (i + 1)),
+        " " + (nm ? nm + " (" + (br || "?") + ")" : br || "?") + " · " + r.querySelector(".pfIp").value.trim() + " · " + r.querySelector(".pfCidr").value.trim() +
+        (r.querySelector(".pfDh").checked ? " · DHCP " + r.querySelector(".pfRange").value.replace("-", " à ") : "")); }));
+}
+$("pfOpen").addEventListener("click", () => { loadBridges(); $("pfDlg").showModal(); pfCheck(); });
+$("pfDlgOk").addEventListener("click", () => $("pfDlg").close());
 // Réseau proposé pour une nouvelle carte : 10.10.X.0/24 non utilisé par un réseau connu ni une autre carte
 function pfFreeCidr() {
   const used = new Set([...netList.map((n) => n.cidr), ...[...$("pfNets").querySelectorAll(".pfCidr")].map((i) => i.value.trim())]);
@@ -1249,16 +1288,19 @@ function pfAddRow() {
   if (rows.length >= 3) return;
   const cidr = pfFreeCidr(), base = cidr.replace(/\.0\/24$/, "");
   const br = el("input", { class: "pfBr", list: "pfBridges", placeholder: "pont (ex. vmbr1)", maxlength: "32", spellcheck: "false", "aria-label": "Pont de la carte" });
+  const nm = el("input", { class: "pfName", placeholder: "ex. Lan-Server", maxlength: "30", "aria-label": "Nom lisible du réseau" });
   const ci = el("input", { class: "pfCidr mono", value: cidr, maxlength: "18", spellcheck: "false", "aria-label": "Réseau de la carte" });
   const ip = el("input", { class: "pfIp mono", value: base + ".1", maxlength: "15", spellcheck: "false", "aria-label": "Adresse de pfSense sur ce réseau" });
   const dh = el("input", { type: "checkbox", class: "pfDh" });
   const rng = el("input", { class: "pfRange mono", value: base + ".100-" + base + ".199", maxlength: "31", spellcheck: "false", "aria-label": "Plage DHCP" });
   const del = el("button", { type: "button", class: "act danger", title: "Retirer cette carte" }, "✕");
   const row = el("div", { class: "row netrow pfrow" }, el("span", { class: "mono pfEm", style: "width:36px" }),
-    el("label", {}, "Pont", br), el("label", {}, "Réseau", ci), el("label", {}, "Adresse de pfSense", ip),
+    el("label", {}, "Pont", br), el("label", {}, "Nom (facultatif)", nm), el("label", {}, "Réseau", ci), el("label", {}, "Adresse de pfSense", ip),
     el("label", { class: "check", style: "flex:0 0 auto; align-self:center" }, dh, el("span", {}, "DHCP")), rng, del);
   // pont déjà utilisé par un pfSense : son réseau est imposé, et l'adresse proposée est la suivante libre
   br.addEventListener("change", () => {
+    const known = netList.find((x) => x.pont === br.value.trim());
+    if (known && known.nom && !nm.value) nm.value = known.nom; // nom déjà donné à ce pont
     const n = netList.find((x) => x.pont === br.value.trim() && x.pfsense.length);
     if (n) {
       ci.value = n.cidr;
@@ -1269,7 +1311,7 @@ function pfAddRow() {
     pfCheck();
   });
   ci.addEventListener("change", () => { const b = ci.value.trim().replace(/\.0\/\d+$/, ""); if (/^\d+\.\d+\.\d+$/.test(b)) { ip.value = b + ".1"; rng.value = b + ".100-" + b + ".199"; } pfCheck(); });
-  for (const x of [br, ci, ip, rng]) x.addEventListener("input", pfCheck);
+  for (const x of [br, nm, ci, ip, rng]) x.addEventListener("input", pfCheck);
   dh.addEventListener("change", pfCheck);
   del.addEventListener("click", () => { row.remove(); pfCheck(); });
   $("pfNets").append(row);
@@ -1309,9 +1351,15 @@ function pfCheck() {
     }
     seen.add(br);
   }
-  $("pfErr").hidden = !pb; $("pfErr").textContent = pb; $("cGo").disabled = !!pb; $("cGo").title = pb;
+  for (const id of ["pfErr", "pfDlgErr"]) { $(id).hidden = !pb; $(id).textContent = pb; }
+  $("cGo").disabled = !!pb; $("cGo").title = pb;
+  pfSummary();
 }
-$("cModel").addEventListener("change", pfMode);
+$("cModel").addEventListener("change", () => { // ressources proposées selon le système du modèle
+  const pf = isPfModel();
+  $("cCpu").value = pf ? 2 : 1; $("cMem").value = 1; updateInfo();
+  pfMode();
+});
 
 // Pools de modèles : cases à cocher (pools où un modèle est visible + ceux déjà choisis) ; enregistré au clic
 let mpKey = "";
@@ -1351,7 +1399,7 @@ function updateInfo() {
   const mem = Number($("cMem").value) || 0;
   if (!n) { $("cInfo").textContent = ""; return; }
   const free = (n.memTotal - n.memUsed) / 1073741824;
-  $("cInfo").textContent = "Clone lié · " + mem + " Go demandés sur " + free.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Go libres" + (mem > free ? " — attention, pas assez de mémoire libre" : "");
+  $("cInfo").textContent = "Clone lié · mémoire vive : " + mem + " Go demandés, " + free.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Go libres sur le nœud" + (mem > free ? " — attention, pas assez de mémoire vive libre" : "");
 }
 $("cMem").addEventListener("input", updateInfo);
 
@@ -1369,6 +1417,10 @@ $("createForm").addEventListener("submit", async (ev) => {
   const err = $("cErr"); err.hidden = true;
   $("cGo").disabled = true;
   try {
+    if (isPfModel()) for (const r of $("pfNets").querySelectorAll(".pfrow")) { // noms lisibles des réseaux, s'ils ont changé
+      const br = r.querySelector(".pfBr").value.trim(), nm = r.querySelector(".pfName").value.trim(), known = netList.find((x) => x.pont === br);
+      if (br && nm !== ((known && known.nom) || "")) await api("/api/serveurs/reseaux", { srv: current.id, pont: br, nom: nm });
+    }
     await api("/api/vm/creer", { srv: current.id, modele: Number($("cModel").value), nom: val("cName"),
       cpu: Number($("cCpu").value), memoire: Number($("cMem").value), compte: val("cUser"), domaine: val("cDom"), motDePasse: $("cPw").value,
       ...(isPfModel() ? pfPayload() : { reseau: $("cNet").value, passerelle: $("cNet").value ? $("cGw").value : "", adresse: $("cNet").value ? $("cAddr").value : "", ip: $("cAddr").value === "fixe" ? val("cIP") : "" }) });

@@ -62,14 +62,17 @@ func createInterrupted(t *testing.T, del bool) {
 		t.Fatal(err)
 	}
 	var res Job
+	sent := false
 	for i := 0; i < 500 && res.State == ""; i++ {
 		for _, x := range jobs.Snapshot("demo") {
 			if x.ID == job.ID {
-				if x.VMID != 0 && strings.Contains(x.Step, "agent VM Factory") {
-					fake.PowerOff(x.VMID)
-					if del {
-						fake.Remove(x.VMID)
+				if x.VMID != 0 && strings.Contains(x.Step, "agent VM Factory") && !sent {
+					// par les boutons de la page, comme l'utilisateur : permis pendant la création
+					act := map[bool]string{false: "arreter", true: "supprimer"}[del]
+					if _, err := jobs.Action(p, "admin", x.VMID, act); err != nil {
+						t.Fatalf("%s refusé pendant la création : %v", act, err)
 					}
+					sent = true
 				}
 				if x.State != "en_cours" {
 					res = x

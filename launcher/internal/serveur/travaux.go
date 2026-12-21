@@ -55,6 +55,10 @@ func (j *Jobs) start(srv, account, action, name string, vmid int) (*Job, error) 
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	for _, x := range j.list {
+		// Arrêter ou supprimer reste permis pendant une création : la création le voit et s'interrompt.
+		if x.State == "en_cours" && x.Server == srv && x.Action == "creer" && x.VMID == vmid && vmid != 0 && (action == "arreter" || action == "supprimer") {
+			continue
+		}
 		if x.State == "en_cours" && x.Server == srv && ((vmid != 0 && x.VMID == vmid) || (name != "" && x.Name == name)) {
 			return nil, fmt.Errorf("une opération est déjà en cours sur %s", x.Name)
 		}

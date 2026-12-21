@@ -17,9 +17,9 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 command -v go >/dev/null || { echo "ÉCHEC : Go n'est pas installé sur ce PC (https://go.dev/dl/)." >&2; exit 1; }
 
-VERSION=$(sed -n 's/^const version = "\(.*\)"$/\1/p' launcher/cmd/vmf-serveur/main.go)
+VERSION=$(sed -n 's/^const PageVersion = "\(.*\)"$/\1/p' launcher/internal/serveur/integre.go)
 TAG=${VERSION%% *}
-[ -n "$TAG" ] || { echo "ÉCHEC : version introuvable dans launcher/cmd/vmf-serveur/main.go" >&2; exit 1; }
+[ -n "$TAG" ] || { echo "ÉCHEC : version introuvable dans launcher/internal/serveur/integre.go (PageVersion)" >&2; exit 1; }
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

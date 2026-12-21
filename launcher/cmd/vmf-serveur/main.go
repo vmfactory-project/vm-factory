@@ -26,7 +26,7 @@ import (
 	"vmfactory/launcher/internal/serveur"
 )
 
-const version = "2i.7 (essai)"
+const version = serveur.PageVersion // version : launcher/internal/serveur/integre.go (PageVersion)
 
 func main() {
 	data := flag.String("donnees", "donnees-serveur", "dossier des données : comptes, certificat, serveurs Proxmox")

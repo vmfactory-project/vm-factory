@@ -94,6 +94,7 @@ func PageParts() (css, body, js string, err error) {
 	if js, err = cut("<script>", "</script>", true); err != nil {
 		return
 	}
+	js = strings.Replace(js, "__VMF_PAGE_VERSION__", PageVersion, 1)
 	css = strings.NewReplacer(":root", ":host", "\n  body {", "\n  :host {", ".editing ", ":host(.editing) ").Replace(css)
 	// En mode intégré, l'en-tête de la page est celui du lanceur ; les écrans de connexion tiennent sous lui.
 	// Mêmes marges que la partie « Local » du lanceur (contenu centré, 1840 px au plus, 24 px sur les côtés)
@@ -103,3 +104,7 @@ func PageParts() (css, body, js string, err error) {
 	js = "(function () {\n" + js + "\n})();\n"
 	return css, body, js, nil
 }
+
+// PageVersion : version de VM Factory (serveur et page). La page intégrée au lanceur la compare à celle du conteneur
+// et avertit si elles diffèrent (lanceur ou conteneur à mettre à jour).
+const PageVersion = "2i.8 (essai)"

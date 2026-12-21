@@ -108,6 +108,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/plage", s.api(true, s.rangeSet))
 	mux.HandleFunc("/api/serveurs/pools-modeles", s.api(true, s.modelPoolsSet))
 	mux.HandleFunc("/api/serveurs/ponts", s.api(true, s.bridgesList))
+	mux.HandleFunc("/api/serveurs/console", s.api(true, s.consoleSet))
 	mux.HandleFunc("/api/serveurs/reseaux", s.api(true, s.networksSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
@@ -485,7 +486,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	writeJSON(w, map[string]interface{}{
 		"serveur": map[string]interface{}{"id": p.ID, "nom": cfg.Name, "noeud": cfg.Node, "pool": cfg.Pool,
-			"plage": fmt.Sprintf("%d–%d", cfg.VMIDMin, cfg.VMIDMax), "url": cfg.URL, "pont": cfg.WANBridge,
+			"plage": fmt.Sprintf("%d–%d", cfg.VMIDMin, cfg.VMIDMax), "url": cfg.URL, "url_console": cfg.ConsoleURL, "pont": cfg.WANBridge,
 			"stockage_vm": cfg.VMStorage, "stockage_iso": cfg.ISOStorage, "compte_modele": cfg.ModelUser, "vmid_max": cfg.VMIDMax,
 			"compte": strings.SplitN(cfg.TokenID, "!", 2)[0], "lecture_seule": cfg.ReadOnly},
 		"noeud":         node,

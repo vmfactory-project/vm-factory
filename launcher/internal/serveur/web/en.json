@@ -648,9 +648,30 @@
 "pont (ex. vmbr1)": "bridge (e.g. vmbr1)",
 "nom lisible (ex. transit)": "readable name (e.g. transit)",
 "Pont à nommer": "Bridge to name",
-"Nom lisible du pont": "Readable bridge name"
+"Nom lisible du pont": "Readable bridge name",
+"Cartes réseau de pfSense": "pfSense network cards",
+"Configurer les cartes…": "Configure the cards…",
+"Valider": "OK",
+"Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, serveur DHCP facultatif": "LAN cards (em1 to em3): bridge, readable network name (optional), network, pfSense address, optional DHCP server",
+"Nom (facultatif)": "Name (optional)",
+"ex. Lan-Server": "e.g. Lan-Server",
+"Nom lisible du réseau": "Readable network name",
+"Le nom lisible sert seulement dans VM Factory.": "The readable name is only used in VM Factory.",
+"Adresse de la console": "Console address",
+"Adresse de Proxmox ouverte par le bouton « Console », depuis votre navigateur. Utile si vous joignez Proxmox par une autre adresse que le serveur VM Factory (ex. adresse Tailscale du nœud à distance). Vide : la même adresse que le serveur.": "Proxmox address opened by the “Console” button, from your browser. Useful if you reach Proxmox by another address than the VM Factory server (e.g. the node's Tailscale address when remote). Empty: the same address as the server.",
+"Adresse de Proxmox ouverte par le bouton « Console » de votre navigateur": "Proxmox address opened by your browser's “Console” button"
 },
 "patterns": [
+[
+"^Clone lié · mémoire vive : (\\S+) Go demandés, (\\S+) Go libres sur le nœud$",
+"Linked clone · RAM: $1 GB requested, $2 GB free on the node",
+""
+],
+[
+"^Clone lié · mémoire vive : (\\S+) Go demandés, (\\S+) Go libres sur le nœud — attention, pas assez de mémoire vive libre$",
+"Linked clone · RAM: $1 GB requested, $2 GB free on the node — warning, not enough free RAM",
+""
+],
 [
 "^Mettre à jour « (.+) » \\?$",
 "Update “$1”?",
@@ -1259,6 +1280,26 @@
 [
 "^réseau (\\S+) : choisissez la passerelle parmi ses pfSense$",
 "network $1: choose the gateway among its pfSense",
+""
+],
+[
+"^Adresse de la console de « (.+) »…$",
+"Console address of “$1”…",
+""
+],
+[
+"^Versions différentes : lanceur (.+), conteneur (.+)\\. Mettez à jour le lanceur \\(nouvel exécutable\\) : certaines fonctions peuvent ne pas marcher\\.$",
+"Different versions: launcher $1, container $2. Update the launcher (new executable): some features may not work.",
+""
+],
+[
+"^Versions différentes : lanceur (.+), conteneur (.+)\\. Mettez à jour le conteneur \\(--mettre-a-jour\\) : certaines fonctions peuvent ne pas marcher\\.$",
+"Different versions: launcher $1, container $2. Update the container (--mettre-a-jour): some features may not work.",
+""
+],
+[
+"^ WAN — (.+)$",
+" WAN — $1",
 ""
 ]
 ]
