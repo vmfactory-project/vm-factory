@@ -4,8 +4,14 @@
 # autorité privée).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-URL=$(python3 -c 'import tomllib;print(tomllib.load(open("config/vmfactory.toml","rb"))["server"]["url"])')
-OUT=server/www/launcher
+# Sans config/vmfactory.toml (cas général) : aucune adresse embarquée, le lanceur garde sa valeur par défaut et la
+# « Source des images » se choisit dans le lanceur. OUT : dossier de sortie (server/www/launcher par défaut).
+URL=""
+[ -f config/vmfactory.toml ] && URL=$(python3 -c 'import tomllib;print(tomllib.load(open("config/vmfactory.toml","rb"))["server"]["url"])')
+OUT=${OUT:-server/www/launcher}
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+SERVERFLAG=""
+[ -n "$URL" ] && SERVERFLAG="-X main.defaultServer=$URL"
 mkdir -p "$OUT"
 # Version du lanceur (date UTC de compilation) : embarquée dans l'exécutable et publiée dans version.json ; un lanceur
 # plus ancien que celui du serveur affiche un bandeau « nouvelle version disponible ».
@@ -29,11 +35,11 @@ for target in windows/amd64 linux/amd64; do
       echo "AVERTISSEMENT : x86_64-w64-mingw32-windres absent (sudo apt install -y gcc-mingw-w64-x86-64) : exécutable sans icône ni éditeur"
     fi
   fi
-  GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$strip -X main.defaultServer=$URL -X main.launcherVersion=$VERSION" -o "../$OUT/vmfactory-$os-$arch$ext" . ||
+  GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$strip $SERVERFLAG -X main.launcherVersion=$VERSION" -o "$OUT/vmfactory-$os-$arch$ext" . ||
     { [ -f rsrc_windows_amd64.syso ] && echo "Nouvel essai sans les ressources Windows" && rm -f rsrc_windows_amd64.syso &&
-      GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$strip -X main.defaultServer=$URL -X main.launcherVersion=$VERSION" -o "../$OUT/vmfactory-$os-$arch$ext" .; }
+      GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath -ldflags "$strip $SERVERFLAG -X main.launcherVersion=$VERSION" -o "$OUT/vmfactory-$os-$arch$ext" .; }
   rm -f rsrc_windows_amd64.syso
 done
-cd ../"$OUT" && sha256sum vmfactory-* > SHA256SUMS && cat SHA256SUMS
+cd "$OUT" && sha256sum vmfactory-* > SHA256SUMS && cat SHA256SUMS
 printf '{"version": "%s"}\n' "$VERSION" > version.json
-echo "Version du lanceur : $VERSION (lancez ./tools/vmfactory catalog pour la publier)"
+if [ -n "$URL" ]; then echo "Version du lanceur : $VERSION (lancez ./tools/vmfactory catalog pour la publier)"; else echo "Version du lanceur : $VERSION"; fi

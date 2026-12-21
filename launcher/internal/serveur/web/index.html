@@ -507,16 +507,20 @@
 
   <!-- Tutoriel « Ajouter un modèle » : deux méthodes (interface web seule, ou Shell du nœud), valeurs du serveur choisi -->
   <dialog id="modelDlg" aria-labelledby="mTitle" class="tutodlg">
-    <div class="row"><h2 id="mTitle" style="flex:1">Tutoriel : ajouter un modèle Debian</h2><button class="btn" type="button" id="mClose">Fermer</button></div>
-    <p class="small mute" style="margin:4px 0 10px">Environ 30 minutes, dont 20 d'installation de Debian. Tout se fait dans <b>Proxmox</b> :
+    <div class="row"><h2 id="mTitle" style="flex:1">Tutoriel : ajouter un modèle</h2><button class="btn" type="button" id="mClose">Fermer</button></div>
+    <div class="tabs" role="tablist" aria-label="Système du modèle" style="margin-bottom:8px">
+      <button type="button" role="tab" class="sTab" data-s="debian" aria-selected="true">Debian</button>
+      <button type="button" role="tab" class="sTab" data-s="pfsense" aria-selected="false">pfSense</button>
+    </div>
+    <p class="small mute" style="margin:4px 0 10px">Environ 30 minutes. Tout se fait dans <b>Proxmox</b> :
       aucune commande sur votre PC. Les valeurs ci-dessous sont celles du serveur <b id="mSrv"></b>.</p>
-    <div class="tabs" role="tablist" aria-label="Méthode">
+    <div class="tabs s-debian" id="mMethods" role="tablist" aria-label="Méthode">
       <button type="button" role="tab" class="mTab" data-m="web" aria-selected="true">Sans Shell (interface web)</button>
       <button type="button" role="tab" class="mTab" data-m="shell" aria-selected="false">Avec le Shell du nœud</button>
     </div>
-    <p class="small mute m-web" style="margin:10px 0 0">Pour un compte sans accès au Shell du nœud ni droit d'envoyer des ISO. La VM doit avoir <b>Internet</b> pendant sa préparation.
+    <p class="small mute m-web s-debian" style="margin:10px 0 0">Pour un compte sans accès au Shell du nœud ni droit d'envoyer des ISO. La VM doit avoir <b>Internet</b> pendant sa préparation.
       La console de la VM ne permet souvent pas de coller : tapez les commandes.</p>
-    <ol class="tuto">
+    <ol class="tuto s-debian">
       <li class="m-web">Il faut une ISO <b>Debian 13 netinst</b> sur un stockage du serveur (souvent déjà présente sur un stockage partagé). Vous la verrez à l'étape suivante, dans la liste « Image ISO ».</li>
       <li class="m-web">Bouton <b>Créer VM</b> (en haut à droite), case <b>Avancé</b> cochée. Onglet par onglet :
         <table class="tutotab">
@@ -570,6 +574,38 @@
         <div class="cmd"><code>qm template 9001</code><button type="button" class="act">Copier</button></div>
         Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Son nom doit contenir <span class="mono">debian</span>, <span class="mono">ubuntu</span> ou
         <span class="mono">alma</span> : VM Factory en déduit la famille de Linux.</li>
+    </ol>
+    <p class="small mute s-pfsense" style="margin:10px 0 0" hidden>Sans Shell sur le nœud ni envoi d'ISO. Le WAN de la VM doit avoir <b>Internet</b> pendant la préparation.
+      La console de la VM ne permet souvent pas de coller : tapez les commandes.</p>
+    <ol class="tuto s-pfsense" hidden>
+      <li>Il faut une ISO <b>pfSense CE 2.7</b> (installateur classique) sur un stockage du serveur. Vous la verrez à l'étape suivante, dans la liste « Image ISO ».</li>
+      <li>Bouton <b>Créer VM</b> (en haut à droite), case <b>Avancé</b> cochée. Onglet par onglet :
+        <table class="tutotab">
+          <tr><td>Général</td><td>VM ID : un numéro libre <b>hors</b> de la plage <b class="mono m-plage"></b> ; nom <span class="mono">vmf-pfsense</span> ; pool <b class="mono m-pool"></b></td></tr>
+          <tr><td>Système d'exploitation</td><td>le stockage de l'ISO, puis l'ISO pfSense ; type <b>Other</b></td></tr>
+          <tr><td>Système</td><td>BIOS <b>SeaBIOS</b> (pas d'EFI) ; cochez <b>Agent QEMU</b></td></tr>
+          <tr><td>Disques</td><td>bus <b>SATA</b>, stockage <b class="mono m-vmstore"></b>, 10 Go</td></tr>
+          <tr><td>Processeur, mémoire</td><td>2 cœurs, 1024 Mo</td></tr>
+          <tr><td>Réseau</td><td>un <b>pont qui donne Internet</b> (il deviendra le WAN) ; modèle <b>Intel E1000</b>. Une seule carte : VM Factory ajoute les LAN à chaque création</td></tr>
+          <tr><td>Confirmation</td><td>cochez « Démarrer après création »</td></tr>
+        </table></li>
+      <li><b>Console de la VM</b> : installez pfSense. Écran par écran :
+        <table class="tutotab">
+          <tr><td>Copyright</td><td>Accept</td></tr>
+          <tr><td>Welcome</td><td>Install</td></tr>
+          <tr><td>Keymap</td><td>French (<span class="mono">fr.kbd</span>), puis « Continue with fr.kbd keymap »</td></tr>
+          <tr><td>Partitioning</td><td><b>Auto (UFS)</b>, puis le disque <span class="mono">ada0</span> et « Entire Disk » ; acceptez</td></tr>
+          <tr><td>Manual Configuration</td><td>No, puis <b>Reboot</b></td></tr>
+        </table></li>
+      <li>Premier démarrage, dans la console : « Should VLANs be set up now? » → <span class="mono">n</span> ; WAN → <span class="mono">em0</span> ;
+        LAN → Entrée (vide) ; « Do you want to proceed? » → <span class="mono">y</span>. Attendez le menu : le WAN doit avoir une adresse.</li>
+      <li>Menu de la console : <b>8</b> (Shell), puis téléchargez le script de préparation, vérifiez, et préparez (la VM s'éteint seule ; ne la redémarrez plus ensuite) :
+        <div class="cmd"><code class="p-fetch"></code><button type="button" class="act">Copier</button></div>
+        <div class="cmd"><code>sh /tmp/p.sh --verifier</code><button type="button" class="act">Copier</button></div>
+        <div class="cmd"><code>sh /tmp/p.sh</code><button type="button" class="act">Copier</button></div>
+        Il installe l'agent invité QEMU et l'agent VM Factory, puis efface les traces de l'installation.</li>
+      <li>Dans l'interface web, VM éteinte : <b>Matériel</b> &gt; Lecteur CD/DVD &gt; Éditer &gt; « N'utiliser aucun média ». Puis clic droit sur la VM &gt; <b>Convertir en modèle</b>.
+        Son nom doit contenir <span class="mono">pfsense</span>.</li>
     </ol>
   </dialog>
 
@@ -1451,11 +1487,22 @@ function openModelTuto() {
   $("mCDState").textContent = "";
   // Sans droit d'envoyer d'ISO, la méthode par le Shell (CD d'outils) est impossible : interface web par défaut
   $("mSendCD").disabled = !R.envoi_iso; $("mSendCD").title = R.envoi_iso ? "" : NEED_TOOLS;
+  ROOT.querySelector(".p-fetch").textContent = "fetch -o /tmp/p.sh " + RAW_BASE + "/tools/model/preparer-pfsense.sh";
   modelTab(!R.envoi_iso ? "web" : "shell");
+  modelSys("debian");
   $("modelDlg").showModal();
 }
 // Archive du code source sur GitHub (méthode sans Shell : la VM la télécharge elle-même)
 const SRC_ARCHIVE = "https://github.com/vmfactory-project/vm-factory/archive/v2.tar.gz";
+const RAW_BASE = "https://raw.githubusercontent.com/vmfactory-project/vm-factory/v2"; // fichiers seuls (pfSense)
+// modelSys : tutoriel Debian (deux méthodes) ou pfSense (sans Shell seulement)
+function modelSys(sys) {
+  for (const t of ROOT.querySelectorAll(".sTab")) t.setAttribute("aria-selected", String(t.dataset.s === sys));
+  for (const e of ROOT.querySelectorAll(".s-debian")) e.hidden = sys !== "debian";
+  for (const e of ROOT.querySelectorAll(".s-pfsense")) e.hidden = sys !== "pfsense";
+  if (sys === "debian") modelTab(ROOT.querySelector('.mTab[aria-selected="true"]').dataset.m);
+}
+for (const t of ROOT.querySelectorAll(".sTab")) t.addEventListener("click", () => modelSys(t.dataset.s));
 function modelTab(m) {
   for (const t of ROOT.querySelectorAll(".mTab")) t.setAttribute("aria-selected", String(t.dataset.m === m));
   for (const e of ROOT.querySelectorAll(".m-web")) e.hidden = m !== "web";

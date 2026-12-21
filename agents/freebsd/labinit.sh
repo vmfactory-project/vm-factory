@@ -1,5 +1,5 @@
 #!/bin/sh
-# labinit.sh : agent de pfSense (version 2).
+# labinit.sh : agent de pfSense (version 2 ; réglages « incoming » de l'agent invité QEMU pour Proxmox).
 # Installé dans /usr/local/etc/rc.d/ (pfSense exécute ces scripts *.sh à chaque démarrage).
 #
 # 1. Première configuration. Le lanceur attache un CD "LABCFG" contenant config.xml (généré pour le laboratoire)
@@ -66,37 +66,65 @@ if [ "$MODE" = watch ]; then
     done
 fi
 
+# install_instance DIR : nouvelle instance (lab.env + config.xml du dossier DIR) -> config.xml installé, puis
+# redémarrage. Retour 1 si rien à faire (même instance ou fichiers absents), 2 en cas d'échec.
+install_instance() {
+    src=$1
+    [ -f "$src/lab.env" ] || return 1
+    . "$src/lab.env"
+    old=$(cat "$STATE/instance-id" 2>/dev/null)
+    if [ -z "$LAB_INSTANCE_ID" ] || [ "$LAB_INSTANCE_ID" = "$old" ] || [ ! -f "$src/config.xml" ]; then return 1; fi
+    log "Nouvelle instance $LAB_INSTANCE_ID : installation de config.xml"
+    hash=$(/usr/local/bin/php -r 'echo password_hash($argv[1], PASSWORD_BCRYPT);' -- "${LAB_ADMIN_PASSWORD:-pfsense}")
+    if [ -z "$hash" ]; then log "ECHEC : impossible de calculer le hash du mot de passe"; return 2; fi
+    cp "$CONF" "$CONF.pre-labinit" 2>/dev/null
+    /usr/local/bin/php -r '
+      $c = file_get_contents($argv[1]);
+      if ($c === false || strpos($c, "<pfsense>") === false) exit(1);
+      if (file_put_contents($argv[3], str_replace("@@ADMIN_BCRYPT@@", $argv[2], $c)) === false) exit(1);
+    ' -- "$src/config.xml" "$hash" "$CONF"
+    if [ $? -ne 0 ]; then log "ECHEC : écriture de $CONF"; cp "$CONF.pre-labinit" "$CONF"; return 2; fi
+    echo "$LAB_INSTANCE_ID" > "$STATE/instance-id"
+    rm -f /tmp/config.cache
+    return 0
+}
+
 # ---- démarrage
+# Réglages déposés par l'agent invité QEMU (Proxmox sans envoi d'ISO) : fichiers « incoming.<nom> » dans $STATE,
+# lab.env en dernier. Ils sont déplacés dans un dossier réservé à root, appliqués, puis effacés (mot de passe).
+if [ -f "$STATE/incoming.lab.env" ]; then
+    IN="$STATE/in"
+    rm -rf "$IN"; mkdir -m 700 "$IN"
+    for f in "$STATE"/incoming.*; do mv "$f" "$IN/${f##*/incoming.}"; done
+    install_instance "$IN"; rc=$?
+    rm -rf "$IN"
+    if [ "$rc" -eq 0 ]; then
+        sync
+        log "Redémarrage pour appliquer la configuration (réglages de l'agent invité)"
+        /sbin/reboot
+        exit 0
+    fi
+fi
 tries=90
 [ -f "$STATE/instance-id" ] && tries=5
+# Modèle Proxmox (agent invité) : le CD, s'il y en a un, est inséré dès le démarrage ; pas d'attente de 90 s
+# (l'agent invité, lancé après ce script, doit répondre vite pour recevoir les réglages)
+[ -x /usr/local/etc/rc.d/qemu-agent.sh ] && tries=5
 i=0
 while [ "$i" -lt "$tries" ]; do
     mount_cd && break
     i=$((i + 1)); sleep 1
 done
 if mount | grep -q " on $MNT "; then
-    if [ -f "$MNT/lab.env" ]; then
-        . "$MNT/lab.env"
-        old=$(cat "$STATE/instance-id" 2>/dev/null)
-        if [ -n "$LAB_INSTANCE_ID" ] && [ "$LAB_INSTANCE_ID" != "$old" ] && [ -f "$MNT/config.xml" ]; then
-            log "Nouvelle instance $LAB_INSTANCE_ID : installation de config.xml"
-            hash=$(/usr/local/bin/php -r 'echo password_hash($argv[1], PASSWORD_BCRYPT);' -- "${LAB_ADMIN_PASSWORD:-pfsense}")
-            if [ -z "$hash" ]; then log "ECHEC : impossible de calculer le hash du mot de passe"; umount "$MNT"; exit 1; fi
-            cp "$CONF" "$CONF.pre-labinit" 2>/dev/null
-            /usr/local/bin/php -r '
-              $c = file_get_contents($argv[1]);
-              if ($c === false || strpos($c, "<pfsense>") === false) exit(1);
-              if (file_put_contents($argv[3], str_replace("@@ADMIN_BCRYPT@@", $argv[2], $c)) === false) exit(1);
-            ' -- "$MNT/config.xml" "$hash" "$CONF"
-            if [ $? -ne 0 ]; then log "ECHEC : écriture de $CONF"; cp "$CONF.pre-labinit" "$CONF"; umount "$MNT"; exit 1; fi
-            echo "$LAB_INSTANCE_ID" > "$STATE/instance-id"
-            rm -f /tmp/config.cache
-            umount "$MNT" 2>/dev/null
-            sync
-            log "Redémarrage pour appliquer la configuration"
-            /sbin/reboot
-            exit 0
-        fi
+    install_instance "$MNT"; rc=$?
+    if [ "$rc" -eq 0 ]; then
+        umount "$MNT" 2>/dev/null
+        sync
+        log "Redémarrage pour appliquer la configuration"
+        /sbin/reboot
+        exit 0
+    elif [ "$rc" -eq 2 ]; then
+        umount "$MNT"; exit 1
     fi
     apply_patch
     umount "$MNT" 2>/dev/null
