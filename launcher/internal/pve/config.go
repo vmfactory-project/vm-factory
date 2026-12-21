@@ -50,6 +50,22 @@ type Config struct {
 	// Adopted : VM du pool hors de la plage confiées une à une à VM Factory (bouton « Adopter »), clé vm_adoptees
 	// (« 320,346 »). Elles sont traitées comme celles de la plage.
 	Adopted []int
+	// ModelPools : pools supplémentaires où chercher des MODÈLES (clé pools_modeles, « tpl,commun »). Les VM créées
+	// restent dans Pool ; VM Factory ne touche à rien d'autre dans ces pools.
+	ModelPools []string
+}
+
+// IsModelPool : modèles acceptés depuis ce pool (pool principal ou pool de modèles ajouté).
+func (c Config) IsModelPool(pool string) bool {
+	if pool != "" && pool == c.Pool {
+		return true
+	}
+	for _, p := range c.ModelPools {
+		if p == pool {
+			return true
+		}
+	}
+	return false
 }
 
 // InScope : VM confiée à VM Factory (dans la plage, ou adoptée une à une).
@@ -160,6 +176,21 @@ func (c *Config) set(key, val string, isText bool) error {
 		}
 		return nil
 	}
+	if key == "pools_modeles" {
+		if !isText {
+			return fmt.Errorf("%s : liste de pools entre guillemets attendue (ex. \"modeles,commun\")", key)
+		}
+		c.ModelPools = nil
+		for _, f := range strings.Split(val, ",") {
+			if f = strings.TrimSpace(f); f != "" {
+				if !ValidPoolName(f) {
+					return fmt.Errorf("%s : nom de pool invalide « %s »", key, f)
+				}
+				c.ModelPools = append(c.ModelPools, f)
+			}
+		}
+		return nil
+	}
 	if key == "lecture_seule" {
 		if isText || (val != "true" && val != "false") {
 			return fmt.Errorf("%s : true ou false attendu (sans guillemets)", key)
@@ -209,4 +240,17 @@ func (c Config) Check() error {
 		return fmt.Errorf("plage vmid_min..vmid_max invalide (%d..%d) : exemple 8000..8999", c.VMIDMin, c.VMIDMax)
 	}
 	return nil
+}
+
+// ValidPoolName : nom de pool tel que Proxmox l'accepte (lettres, chiffres, - et _).
+func ValidPoolName(p string) bool {
+	if p == "" || len(p) > 64 {
+		return false
+	}
+	for _, r := range p {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
 }

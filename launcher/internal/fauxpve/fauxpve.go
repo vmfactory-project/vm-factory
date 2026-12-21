@@ -581,3 +581,16 @@ func (f *Fake) File(vmid int, path string) (string, bool) {
 	c, ok := v.files[path]
 	return c, ok
 }
+
+// AddGuest ajoute une VM ou un modèle (tests : modèle d'un autre pool, par exemple).
+func (f *Fake) AddGuest(v VM) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v.Node == "" {
+		v.Node = "pve"
+	}
+	if v.Pool != "" {
+		f.pools[v.Pool] = true
+	}
+	f.vms[v.VMID] = &v
+}

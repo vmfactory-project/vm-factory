@@ -370,3 +370,10 @@ func boolMap(m map[string]bool) map[string]int {
 	}
 	return out
 }
+
+// Grant ajoute un droit au compte vmfactory@pve (tests : rôle sur un autre pool, par exemple « /pool/x », « PersoVM »).
+func (f *Fake) Grant(path, role string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.acl = append(f.acl, aclEntry{path, pve.ServiceUser, role, false})
+}

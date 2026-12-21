@@ -26,7 +26,7 @@ import (
 	"vmfactory/launcher/internal/serveur"
 )
 
-const version = "2h.5 (essai)"
+const version = "2h.6 (essai)"
 
 func main() {
 	data := flag.String("donnees", "donnees-serveur", "dossier des données : comptes, certificat, serveurs Proxmox")

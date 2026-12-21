@@ -95,8 +95,8 @@ func (c *Client) Template(vmid int) (Guest, error) {
 	if g.Template != 1 {
 		return g, fmt.Errorf("%d (%s) n'est pas un modèle : sur le Proxmox, « qm template %d » après avoir préparé l'image", vmid, g.Name, vmid)
 	}
-	if g.Pool != c.cfg.Pool {
-		return g, fmt.Errorf("le modèle %d n'est pas dans le pool %q (s'il y est bien dans l'interface web, "+
+	if !c.cfg.IsModelPool(g.Pool) {
+		return g, fmt.Errorf("le modèle %d n'est pas dans le pool %q ni dans un pool de modèles ajouté (s'il y est bien dans l'interface web, "+
 			"il manque au rôle VMFactory le droit Pool.Audit, sans lequel Proxmox cache le pool : "+
 			"pveum role modify VMFactory --append 1 --privs \"Pool.Audit Pool.Allocate\")", vmid, c.cfg.Pool)
 	}

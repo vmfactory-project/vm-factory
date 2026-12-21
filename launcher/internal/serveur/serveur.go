@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/retirer", s.api(true, s.removeServer))
 	mux.HandleFunc("/api/serveurs/lecture-seule", s.api(true, s.readOnlySet))
 	mux.HandleFunc("/api/serveurs/plage", s.api(true, s.rangeSet))
+	mux.HandleFunc("/api/serveurs/pools-modeles", s.api(true, s.modelPoolsSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	mux.HandleFunc("/api/vm/instantanes", s.api(true, s.snapList))
@@ -370,6 +371,7 @@ type vmRow struct {
 	// Modèles : famille reconnue, ou raison pour laquelle on ne peut pas encore s'en servir.
 	Family   string `json:"famille,omitempty"`
 	Unusable string `json:"indisponible,omitempty"`
+	Pool     string `json:"pool,omitempty"` // modèle d'un pool de modèles ajouté (vide : pool principal)
 }
 
 // dashboard : tout ce qu'affiche le tableau de bord d'un serveur, lu en parallèle.
@@ -444,9 +446,18 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	busy := s.Jobs.Busy(p.ID)
 	ips := s.poolIPs(p.ID, c, guests, busy)
 	vms, models, outside := []vmRow{}, []vmRow{}, []vmRow{}
+	otherPools := map[string]bool{} // pools où des modèles sont visibles, proposés comme pools de modèles
 	for _, g := range guests {
-		if g.Pool != cfg.Pool || !c.OnNode(g) { // cluster : seulement les VM du nœud de ce serveur
+		if !c.OnNode(g) { // cluster : seulement les VM du nœud de ce serveur
 			continue
+		}
+		if g.Pool != cfg.Pool {
+			if g.Template == 1 && g.Pool != "" {
+				otherPools[g.Pool] = true
+			}
+			if g.Template != 1 || !cfg.IsModelPool(g.Pool) {
+				continue
+			}
 		}
 		l := vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status, IPs: ips[g.VMID], Busy: busy[g.VMID]}
 		if g.Template == 1 {
@@ -454,6 +465,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 				l.Unusable = err.Error()
 			} else {
 				l.Family = f
+			}
+			if g.Pool != cfg.Pool {
+				l.Pool = g.Pool
 			}
 			models = append(models, l)
 		} else if !cfg.InScope(g.VMID) {
@@ -472,20 +486,21 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 			"plage": fmt.Sprintf("%d–%d", cfg.VMIDMin, cfg.VMIDMax), "url": cfg.URL, "pont": cfg.WANBridge,
 			"stockage_vm": cfg.VMStorage, "stockage_iso": cfg.ISOStorage, "compte_modele": cfg.ModelUser, "vmid_max": cfg.VMIDMax,
 			"compte": strings.SplitN(cfg.TokenID, "!", 2)[0], "lecture_seule": cfg.ReadOnly},
-		"noeud":        node,
-		"noeud_refuse": nodeRefused,
-		"joignable":    reach,
-		"version":      version,
-		"stockage":     stor,
-		"vms":          vms,
-		"hors_plage":   outside,
-		"modeles":      models,
-		"taches":       tasks,
-		"erreurs":      errs,
-		"travaux":      s.Jobs.Snapshot(p.ID),
-		"audit":        s.auditSummary(p),
-		"droits":       s.rights(p, false),
-		"lu_a":         time.Now().Format("15:04:05"),
+		"noeud":         node,
+		"noeud_refuse":  nodeRefused,
+		"joignable":     reach,
+		"version":       version,
+		"stockage":      stor,
+		"vms":           vms,
+		"hors_plage":    outside,
+		"modeles":       models,
+		"pools_modeles": map[string]interface{}{"choisis": modelPools(cfg), "visibles": sortedKeys(otherPools)},
+		"taches":        tasks,
+		"erreurs":       errs,
+		"travaux":       s.Jobs.Snapshot(p.ID),
+		"audit":         s.auditSummary(p),
+		"droits":        s.rights(p, false),
+		"lu_a":          time.Now().Format("15:04:05"),
 	})
 }
 

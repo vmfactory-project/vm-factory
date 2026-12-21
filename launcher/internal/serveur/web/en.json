@@ -544,7 +544,10 @@
 "Suppression en cours…": "Deleting…",
 "Instantanés des VM": "VM snapshots",
 "Cliquez encore pour supprimer cet instantané": "Click again to delete this snapshot",
-"Supprimer cet instantané (confirmation demandée)": "Delete this snapshot (confirmation asked)"
+"Supprimer cet instantané (confirmation demandée)": "Delete this snapshot (confirmation asked)",
+"Autres pools de modèles": "Other template pools",
+"VM Factory peut aussi prendre des modèles dans ces pools. Les VM créées restent dans le pool principal. Seuls les pools où ce jeton voit un modèle sont proposés.": "VM Factory can also take templates from these pools. Created VMs stay in the main pool. Only pools where this token sees a template are offered.",
+"Aucun autre pool avec un modèle visible.": "No other pool with a visible template."
 },
 "patterns": [
 [
@@ -935,6 +938,16 @@
 [
 "^suppression de l'instantané « (.+) »$",
 "deleting snapshot “$1”",
+""
+],
+[
+"^Autres pools de modèles \\((.+)\\)$",
+"Other template pools ($1)",
+""
+],
+[
+"^pool (\\S+)$",
+"pool $1",
 ""
 ]
 ]

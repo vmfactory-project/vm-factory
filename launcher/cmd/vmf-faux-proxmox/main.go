@@ -45,6 +45,9 @@ func main() {
 	if *level != "" {
 		fake.SetLevel(*level)
 	}
+	// Modèle rangé dans un autre pool : visible dans « Autres pools de modèles » (bloc Modèles de la page)
+	fake.AddGuest(fauxpve.VM{VMID: 9500, Name: "vmf-debian13", Pool: "modeles-partages", Template: 1, Status: "stopped"})
+	fake.Grant("/pool/modeles-partages", "PersoVM")
 	if *cluster != "" {
 		fake.Cluster, fake.ExtraNodes = *cluster, []string{"pve2"}
 	}

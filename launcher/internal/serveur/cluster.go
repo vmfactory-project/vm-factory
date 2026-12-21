@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"vmfactory/launcher/internal/pve"
 )
@@ -161,4 +163,61 @@ func (s *Server) adoptSet(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// modelPoolsSet : POST /api/serveurs/pools-modeles — pools supplémentaires où VM Factory cherche des modèles.
+// Seuls les modèles y sont lus ; les VM créées restent dans le pool principal.
+func (s *Server) modelPoolsSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string   `json:"srv"`
+		Pools  []string `json:"pools"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	cfg := p.Client.Config()
+	keep, seen := []string{}, map[string]bool{cfg.Pool: true}
+	for _, name := range f.Pools {
+		name = strings.TrimSpace(name)
+		if seen[name] {
+			continue
+		}
+		if !pve.ValidPoolName(name) {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("nom de pool invalide « %s »", name))
+			return
+		}
+		seen[name] = true
+		keep = append(keep, name)
+	}
+	sort.Strings(keep)
+	cfg.ModelPools = keep
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// modelPools : pools de modèles ajoutés (liste jamais nulle, pour le JSON).
+func modelPools(c pve.Config) []string {
+	if c.ModelPools == nil {
+		return []string{}
+	}
+	return c.ModelPools
+}
+
+// sortedKeys : clés d'un ensemble, triées.
+func sortedKeys(m map[string]bool) []string {
+	out := []string{}
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

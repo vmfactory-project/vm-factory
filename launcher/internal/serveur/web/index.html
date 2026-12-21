@@ -328,7 +328,10 @@
           <div class="row full"><span class="small mute" id="cInfo"></span><button class="btn main" type="submit" id="cGo">Créer la VM</button></div>
         </form>
       </section>
-      <section class="card" data-block="modeles"><div class="head"><h2>Modèles</h2><button class="btn sm" type="button" id="modelOpen">+ Ajouter un modèle</button></div><div id="modeles"></div></section>
+      <section class="card" data-block="modeles"><div class="head"><h2>Modèles</h2><button class="btn sm" type="button" id="modelOpen">+ Ajouter un modèle</button></div><div id="modeles"></div>
+        <details class="outbox" id="mpBox"><summary id="mpSum">Autres pools de modèles</summary>
+          <p class="small mute" style="margin:6px 0">VM Factory peut aussi prendre des modèles dans ces pools. Les VM créées restent dans le pool principal. Seuls les pools où ce jeton voit un modèle sont proposés.</p>
+          <div id="mpList"></div><p class="small" id="mpErr" style="color:var(--bad); margin:4px 0 0"></p></details></section>
       </div>
 
       <div class="col" data-zone="droite">
@@ -834,6 +837,7 @@ async function refresh() {
   if (!majData || majKeyNow !== majKey) { majKey = majKeyNow; loadMaj(); } else renderMajJobs(d.travaux);
   renderVMs(d);
   renderModels(d.modeles);
+  renderModelPools(d.pools_modeles || { choisis: [], visibles: [] });
   renderTasks(d.taches);
   updateInfo();
   schedule(d.travaux.some((j) => j.etat === "en_cours"));
@@ -1005,14 +1009,37 @@ function renderModels(models) {
   const sel = $("cModel"); const keep = sel.value; sel.replaceChildren();
   if (!models.length) { mo.append(el("div", { class: "empty" }, "Aucun modèle dans le pool.")); sel.append(el("option", { value: "" }, "aucun modèle")); }
   for (const m of models) {
-    mo.append(el("div", { class: "line" }, el("span", {}, el("span", { class: "mono mute", style: "margin-right:10px" }, String(m.vmid)), m.nom),
+    mo.append(el("div", { class: "line" }, el("span", {}, el("span", { class: "mono mute", style: "margin-right:10px" }, String(m.vmid)), m.nom,
+      ...(m.pool ? [el("span", { class: "small mute", style: "margin-left:8px" }, "pool " + m.pool)] : [])),
       el("span", { class: "small mute" }, m.indisponible ? "non pris en charge" : m.famille)));
-    const o = el("option", { value: String(m.vmid) }, m.nom + " (" + m.vmid + ")" + (m.indisponible ? " — " + m.indisponible : ""));
+    const o = el("option", { value: String(m.vmid) }, m.nom + " (" + m.vmid + ")" + (m.pool ? " · pool " + m.pool : "") + (m.indisponible ? " — " + m.indisponible : ""));
     if (m.indisponible) o.disabled = true;
     sel.append(o);
   }
   if (keep && [...sel.options].some((o) => o.value === keep && !o.disabled)) sel.value = keep;
   else { const first = [...sel.options].find((o) => !o.disabled); if (first) sel.value = first.value; }
+}
+
+// Pools de modèles : cases à cocher (pools où un modèle est visible + ceux déjà choisis) ; enregistré au clic
+let mpKey = "";
+function renderModelPools(mp) {
+  const all = [...new Set([...mp.visibles, ...mp.choisis])].sort();
+  const key = current.id + "|" + all.join(",") + "|" + mp.choisis.join(",");
+  $("mpSum").textContent = "Autres pools de modèles" + (mp.choisis.length ? " (" + mp.choisis.join(", ") + ")" : "");
+  if (key === mpKey) return; // rien de changé : ne pas reconstruire (case en cours de clic)
+  mpKey = key;
+  if (!all.length) return $("mpList").replaceChildren(el("p", { class: "small mute", style: "margin:0" }, "Aucun autre pool avec un modèle visible."));
+  $("mpList").replaceChildren(...all.map((name) => {
+    const cb = el("input", { type: "checkbox" }); cb.checked = mp.choisis.includes(name);
+    cb.addEventListener("change", async () => {
+      const chosen = [...$("mpList").querySelectorAll("input")].filter((x) => x.checked).map((x) => x.dataset.pool);
+      $("mpErr").textContent = "";
+      try { await api("/api/serveurs/pools-modeles", { srv: current.id, pools: chosen }); refresh(); }
+      catch (e) { $("mpErr").textContent = e.message; cb.checked = !cb.checked; }
+    });
+    cb.dataset.pool = name;
+    return el("label", { class: "check", style: "margin:4px 0" }, cb, el("span", { class: "mono" }, name));
+  }));
 }
 
 function renderTasks(tasks) {

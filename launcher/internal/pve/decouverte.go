@@ -214,6 +214,9 @@ func WriteConfig(path string, c Config) error {
 		}
 		line("vm_adoptees", strings.Join(ids, ","))
 	}
+	if len(c.ModelPools) > 0 {
+		line("pools_modeles", strings.Join(c.ModelPools, ","))
+	}
 	if len(c.Bridges) > 0 {
 		keys := make([]string, 0, len(c.Bridges))
 		for k := range c.Bridges {
