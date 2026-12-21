@@ -323,8 +323,9 @@
             <label style="flex:1; min-width:200px">Adresse sur ce réseau<select id="cAddr">
               <option value="auto">Fixe, choisie par VM Factory (à partir de .10)</option>
               <option value="fixe">Fixe, choisie par vous</option>
-              <option value="dhcp">DHCP (serveur du réseau, ex. pfSense)</option></select></label>
+              <option value="dhcp" id="cAddrDhcp" disabled>DHCP : pas encore (aucun pfSense de VM Factory sur ce réseau)</option></select></label>
             <label id="cIPWrap" hidden style="flex:1; min-width:160px">Adresse IP<input id="cIP" placeholder="10.10.10.20" maxlength="15" autocomplete="off" spellcheck="false"></label>
+            <p class="small" id="cIPErr" style="margin:0; flex-basis:100%; color:var(--bad)" hidden></p>
             <p class="small mute" id="cNetInfo" style="margin:0; flex-basis:100%"></p></div>
           <label class="full">Domaine de la VM <span class="small mute">(nom complet : <span class="mono" id="cFqdn">nom.domaine</span>)</span>
             <input id="cDom" placeholder="vmf.internal" maxlength="100" autocomplete="off" spellcheck="false">
@@ -953,18 +954,40 @@ function renderNets(nets) {
   sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
   addrRow();
 }
+// ipProblem : adresse fixe tapée invalide pour le réseau choisi (message), ou "" si elle convient
+const ip4 = (t) => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t); if (!m) return null;
+  const b = m.slice(1).map(Number); return b.some((x) => x > 255) ? null : ((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]; };
+function ipProblem() {
+  const n = netList.find((x) => x.nom === $("cNet").value);
+  if (!n || $("cAddr").value !== "fixe") return "";
+  const t = val("cIP"); if (!t) return "Indiquez l'adresse IP de la VM.";
+  const a = ip4(t); if (a === null) return "Adresse IP invalide : quatre nombres de 0 à 255 séparés par des points.";
+  const [net, bits] = n.cidr.split("/"), base = ip4(net), size = 2 ** (32 - Number(bits));
+  if (a < base || a >= base + size) return t + " n'est pas dans le réseau " + n.cidr + " de " + n.nom + " (adresses de " +
+    [base + 1, base + size - 2].map((x) => [x >>> 24, (x >> 16) & 255, (x >> 8) & 255, x & 255].join(".")).join(" à ") + ").";
+  if (a === base || a === base + size - 1) return t + " est l'adresse du réseau ou de diffusion : choisissez-en une autre.";
+  if (a === ip4(n.passerelle)) return t + " est l'adresse de la passerelle (pfSense) : choisissez-en une autre.";
+  return "";
+}
+function checkIP() {
+  const pb = ipProblem();
+  $("cIPErr").textContent = pb; $("cIPErr").hidden = !pb;
+  $("cGo").disabled = !!pb; $("cGo").title = pb;
+}
 function addrRow() {
   const n = netList.find((x) => x.nom === $("cNet").value);
   $("cAddrRow").hidden = !n;
   $("cIPWrap").hidden = !n || $("cAddr").value !== "fixe";
+  checkIP();
   if (n) {
     $("cIP").placeholder = n.cidr.replace(/\.0\/\d+$/, ".20");
     $("cNetInfo").textContent = "Réseau " + n.cidr + ", passerelle " + n.passerelle + " (votre pfSense). " +
-      ($("cAddr").value === "dhcp" ? "Sans serveur DHCP allumé, la VM est créée sans adresse." : "L'adresse est notée dans la VM (Notes de Proxmox) pour ne pas être redonnée.");
+      "L'adresse est notée dans la VM (Notes de Proxmox) pour ne pas être redonnée.";
   }
 }
 $("cNet").addEventListener("change", addrRow);
 $("cAddr").addEventListener("change", addrRow);
+$("cIP").addEventListener("input", checkIP);
 
 async function openNets() {
   $("netErr").textContent = ""; $("netWarn").textContent = "";
@@ -1153,7 +1176,7 @@ $("createForm").addEventListener("submit", async (ev) => {
     $("cName").value = ""; $("cPw").value = ""; $("cPw").type = "password"; $("cShow").textContent = "Afficher";
     refresh();
   } catch (e) { err.hidden = false; err.textContent = e.message; }
-  finally { $("cGo").disabled = false; }
+  finally { checkIP(); }
 });
 
 // Domaine : obligatoire, choisi par l'utilisateur, .internal fortement recommandé ; retenu par serveur dans ce navigateur.

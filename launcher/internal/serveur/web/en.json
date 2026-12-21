@@ -562,7 +562,10 @@
 "DHCP (serveur du réseau, ex. pfSense)": "DHCP (network's server, e.g. pfSense)",
 "Adresse IP": "IP address",
 "Pont ou VNet": "Bridge or VNet",
-"Passerelle (pfSense)": "Gateway (pfSense)"
+"Passerelle (pfSense)": "Gateway (pfSense)",
+"DHCP : pas encore (aucun pfSense de VM Factory sur ce réseau)": "DHCP: not yet (no VM Factory pfSense on this network)",
+"Indiquez l'adresse IP de la VM.": "Enter the VM's IP address.",
+"Adresse IP invalide : quatre nombres de 0 à 255 séparés par des points.": "Invalid IP address: four numbers from 0 to 255 separated by dots."
 },
 "patterns": [
 [
@@ -1003,6 +1006,21 @@
 [
 "^indiquez l'adresse IP fixe de la VM \\(ex\\. (.+)\\)$",
 "enter the VM's static IP address (e.g. $1)",
+""
+],
+[
+"^(\\S+) n'est pas dans le réseau (\\S+) de (\\S+) \\(adresses de (\\S+) à (\\S+)\\)\\.$",
+"$1 is not in network $2 of $3 (addresses $4 to $5).",
+""
+],
+[
+"^(\\S+) est l'adresse du réseau ou de diffusion : choisissez-en une autre\\.$",
+"$1 is the network or broadcast address: choose another one.",
+""
+],
+[
+"^(\\S+) est l'adresse de la passerelle \\(pfSense\\) : choisissez-en une autre\\.$",
+"$1 is the gateway (pfSense) address: choose another one.",
 ""
 ]
 ]
