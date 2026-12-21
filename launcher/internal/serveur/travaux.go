@@ -440,13 +440,19 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	step("attente de l'adresse IP (premier démarrage)")
 	var ips []string
 	rebooted := r.viaAgent
+	// Adresse fixe : c'est elle qu'on attend (une adresse DHCP prise par le profil d'origine du modèle ne compte pas)
+	want := ""
+	if m := reLabIP.FindSubmatch(v.ConfigFiles["lab.env"]); m != nil && reLabStatic.Match(v.ConfigFiles["lab.env"]) {
+		want = string(m[1])
+	}
 	for !dhcpInternal && time.Now().Before(end) {
 		ips, err = c.AgentIPv4(vmid)
-		if err == nil && len(ips) > 0 {
+		if err == nil && len(ips) > 0 && (want == "" || hasIP(ips, want)) {
 			break
 		}
-		// Agent VM Factory fini mais carte sans adresse : profil réseau écrit alors que NetworkManager tournait
-		// déjà (agent des modèles préparés avant 2i.9), il n'est lu qu'au démarrage suivant. Un redémarrage, une fois.
+		// Agent VM Factory fini mais carte sans adresse, ou sans l'adresse fixe demandée : profil réseau écrit alors
+		// que NetworkManager tournait déjà (agent des modèles préparés avant 2i.9) ; le profil d'origine du modèle
+		// (DHCP) reste actif jusqu'au démarrage suivant. Un redémarrage, une fois.
 		if !rebooted && err == nil {
 			if log, e := c.AgentReadFile(vmid, "/var/log/lab-init.log"); e == nil {
 				if i := strings.LastIndex(log, "Nouvelle instance"); i >= 0 && strings.Contains(log[i:], "aucune fonctionnalité demandée") {
@@ -479,6 +485,12 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	}
 	if !dhcpInternal && len(ips) == 0 {
 		return "", kept(fmt.Errorf("pas d'adresse IP après %s : regardez la console de la VM", j.AgentWait))
+	}
+	if want != "" && !hasIP(ips, want) {
+		return "", kept(fmt.Errorf("adresse fixe %s absente après %s (adresses vues : %s) : regardez la console de la VM", want, j.AgentWait, strings.Join(ips, ", ")))
+	}
+	if want != "" {
+		ips = []string{want} // l'adresse fixe en premier (une ancienne adresse DHCP peut rester affichée un moment)
 	}
 
 	step("configuration par l'agent VM Factory")
@@ -671,6 +683,11 @@ func writeSettings(c *pve.Client, vmid int, files map[string][]byte, agent []byt
 	}
 	return writeFiles(c, vmid, AgentDir, files)
 }
+
+var (
+	reLabIP     = regexp.MustCompile(`(?m)^LAB_IP='?([0-9.]+)'?`)
+	reLabStatic = regexp.MustCompile(`(?m)^LAB_NET_MODE='?static'?`)
+)
 
 // writeFiles dépose les réglages sous les noms « incoming.<fichier> » du dossier dir, lab.env en dernier.
 func writeFiles(c *pve.Client, vmid int, dir string, files map[string][]byte) error {

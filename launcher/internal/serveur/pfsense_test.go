@@ -27,6 +27,9 @@ func TestPfSense(t *testing.T) {
 func pfsenseCase(t *testing.T, level string) {
 	fake := fauxpve.New("vmfactory@pve!demo", "00000000-0000-0000-0000-000000000000")
 	fake.Lag, fake.AgentIP, fake.AgentDone = 0, 0, 0
+	// modèle dont l'agent écrit le profil réseau trop tard : adresse DHCP du profil d'origine jusqu'au redémarrage
+	// (les VM en adresse fixe doivent être redémarrées une fois et finir avec LEUR adresse)
+	fake.NetNeedsReboot = level == ""
 	if level != "" {
 		fake.SetLevel(level)
 	}
@@ -156,7 +159,7 @@ func pfsenseCase(t *testing.T, level string) {
 	refuse(linux("srv-a", "vmbr1", "", "auto"), "aucun pfSense")
 	refuse(linux("srv-a", "lab3", "", "dhcp"), "aucun serveur DHCP")
 	v1 := wait(call("POST", "/api/vm/creer", linux("srv-a", "lab2", "10.10.20.2", "auto")))
-	if v1.State != "ok" || fake.Conf(v1.VMID, "net0") != "e1000,bridge=lab2" || !strings.Contains(fake.Conf(v1.VMID, "description"), "vmf-ip: lab2 10.10.20.10") {
+	if v1.State != "ok" || !strings.Contains(v1.Message, "10.10.20.10") || fake.Conf(v1.VMID, "net0") != "e1000,bridge=lab2" || !strings.Contains(fake.Conf(v1.VMID, "description"), "vmf-ip: lab2 10.10.20.10") {
 		t.Fatalf("VM derrière B : %+v %q %q", v1, fake.Conf(v1.VMID, "net0"), fake.Conf(v1.VMID, "description"))
 	}
 	if v2 := wait(call("POST", "/api/vm/creer", linux("cli-a", "lab2", "10.10.20.1", "dhcp"))); v2.State != "ok" {
@@ -222,5 +225,31 @@ func TestLabRouterRelay(t *testing.T) {
 	x := string(v.ConfigFiles["config.xml"])
 	if !strings.Contains(x, "<dhcrelay>") || !strings.Contains(x, "<interface>opt1</interface>") || !strings.Contains(x, "<server>10.10.10.5</server>") {
 		t.Fatalf("relais absent du config.xml")
+	}
+}
+
+// TestLabRouterManyCards : plus de 3 cartes LAN (limite de Proxmox seulement : 31 cartes LAN).
+func TestLabRouterManyCards(t *testing.T) {
+	var ifs []pve.PfIface
+	for i := 1; i <= 6; i++ {
+		ifs = append(ifs, pve.PfIface{Bridge: "lab" + strconv.Itoa(i), CIDR: "10.10." + strconv.Itoa(i*10) + ".0/24", IP: "10.10." + strconv.Itoa(i*10) + ".1"})
+	}
+	subnets, _, err := routerPlan(pve.Config{}, nil, "vmbr0", ifs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _, err := labRouter(CreateRequest{Name: "pf", CPUs: 2, MemGB: 1, Password: "exemple"}, subnets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := string(v.ConfigFiles["config.xml"])
+	if !strings.Contains(x, "<opt5>") || !strings.Contains(x, "<if>em6</if>") || !strings.Contains(x, "10.10.60.1") {
+		t.Fatalf("6e carte absente du config.xml")
+	}
+	for i := 7; i <= 32; i++ {
+		ifs = append(ifs, pve.PfIface{Bridge: "lab" + strconv.Itoa(i), CIDR: "10.11." + strconv.Itoa(i) + ".0/24", IP: "10.11." + strconv.Itoa(i) + ".1"})
+	}
+	if _, _, err := routerPlan(pve.Config{}, nil, "vmbr0", ifs); err == nil || !strings.Contains(err.Error(), "31 cartes") {
+		t.Fatalf("32 cartes LAN acceptées : %v", err)
 	}
 }

@@ -23,6 +23,9 @@ import (
 // l'agent invité (fichiers « incoming.* » de /var/db/labinit) quand le jeton ne peut pas envoyer d'ISO ; labinit.sh
 // l'installe puis redémarre pfSense.
 
+// pfMaxLAN : cartes LAN au plus (Proxmox : net0 à net31 par VM, net0 = WAN).
+const pfMaxLAN = 31
+
 // PfStateDir : dossier de l'agent labinit.sh dans pfSense.
 const PfStateDir = "/var/db/labinit"
 
@@ -43,8 +46,8 @@ func checkPf(cfg pve.Config, guests []pve.Guest, wan string, ifs []pve.PfIface, 
 	if len(ifs) == 0 {
 		return nil, nil, errors.New("ajoutez au moins une carte LAN à pfSense")
 	}
-	if len(ifs) > 3 {
-		return nil, nil, errors.New("trois cartes LAN au plus (em1 à em3)")
+	if len(ifs) > pfMaxLAN {
+		return nil, nil, fmt.Errorf("%d cartes LAN au plus : Proxmox limite une VM à 32 cartes réseau (net0 à net31), dont le WAN", pfMaxLAN)
 	}
 	var out []model.Subnet
 	var clean []pve.PfIface
@@ -160,7 +163,7 @@ func labRouter(r CreateRequest, subnets []model.Subnet) (*plan.VM, []byte, error
 		Templates: []model.Template{{
 			ID: "proxmox", Name: "pfSense (Proxmox)", OS: "freebsd", Role: "router",
 			User: "admin", Password: "pfsense",
-			HW: model.Hardware{CPUs: r.CPUs, MemoryMB: r.MemGB * 1024, NICModel: "e1000", MaxNICs: 4},
+			HW: model.Hardware{CPUs: r.CPUs, MemoryMB: r.MemGB * 1024, NICModel: "e1000", MaxNICs: pfMaxLAN + 1},
 		}},
 		Network: model.NetPlan{Subnets: subnets},
 	}

@@ -674,7 +674,7 @@
 "DHCP :": "DHCP:",
 "distribue les adresses de la plage ;": "hands out the addresses of the range;",
 "transmet les demandes à un serveur DHCP d'un autre réseau (ex. un Windows Server sur Lan-Server). pfSense ne fait pas les deux à la fois : c'est l'un ou l'autre pour toutes ses cartes.": "forwards requests to a DHCP server on another network (e.g. a Windows Server on Lan-Server). pfSense cannot do both at once: it is one or the other for all its cards.",
-"Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, DHCP (aucun, serveur ou relais)": "LAN cards (em1 to em3): bridge, readable network name (optional), network, pfSense address, DHCP (none, server or relay)",
+"Cartes LAN (em1, em2…) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, DHCP (aucun, serveur ou relais)": "LAN cards (em1, em2…): bridge, readable network name (optional), network, pfSense address, DHCP (none, server or relay)",
 "Serveur et relais DHCP…": "DHCP server and relay…",
 "Serveur et relais DHCP": "DHCP server and relay",
 "Activer ou désactiver le serveur DHCP ou le relais DHCP de pfSense, réseau par réseau": "Turn the pfSense DHCP server or DHCP relay on or off, network by network",

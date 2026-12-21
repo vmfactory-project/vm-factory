@@ -107,7 +107,10 @@
     .mj .acts { grid-column:1 / -1; justify-content:flex-start; flex-wrap:wrap; }
   }
   .tutodlg { width:min(760px, calc(100vw - 24px)); }
-  #pfDlg, #pfDhDlg { width:min(1240px, calc(100vw - 24px)); padding:28px 32px; }
+  #pfDlg, #pfDhDlg { width:calc(100vw - 48px); max-width:1800px; padding:28px 36px; }
+  #pfDlg .netrow label { min-width:150px; }
+  #pfDlg .netrow label:has(.pfMode) { flex:1.3; min-width:210px; }
+  #pfDlg .netrow label.pfRangeL, #pfDlg .netrow label.pfRelayL { flex:1.6; min-width:230px; }
   #pfDlg .netrow, #pfDhDlg .netrow { gap:14px; padding:12px 0; }
   .tutotab { width:100%; border-collapse:collapse; margin:8px 0; font-size:13px; }
   .tutotab td { border-top:1px solid var(--line); padding:6px 8px; vertical-align:top; }
@@ -474,9 +477,9 @@
   </dialog>
   <!-- Cartes réseau d'un nouveau pfSense (WAN + LAN), ouvertes depuis « Créer une VM » -->
   <dialog id="pfDlg" aria-labelledby="pfDlgTitle" class="tutodlg">
-    <div class="row"><h2 id="pfDlgTitle" style="flex:1">Cartes réseau de pfSense</h2><button class="btn main" type="button" id="pfDlgOk">Valider</button></div>
+    <div class="row"><h2 id="pfDlgTitle" style="flex:1">Cartes réseau de pfSense</h2><button class="btn" type="button" id="pfDlgCancel" style="margin-right:8px">Annuler</button><button class="btn main" type="button" id="pfDlgOk">Valider</button></div>
     <label style="max-width:320px; margin-top:8px">Carte WAN (em0) : pont<input id="pfWanIn" list="pfBridges" maxlength="32" spellcheck="false"></label>
-    <div class="small" style="color:var(--sub); margin:12px 0 4px">Cartes LAN (em1 à em3) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, DHCP (aucun, serveur ou relais)</div>
+    <div class="small" style="color:var(--sub); margin:12px 0 4px">Cartes LAN (em1, em2…) : pont, nom lisible du réseau (facultatif), réseau, adresse de pfSense, DHCP (aucun, serveur ou relais)</div>
     <div id="pfNets"></div>
     <button type="button" class="btn sm" id="pfAdd" style="margin-top:6px">+ Ajouter une carte</button>
     <datalist id="pfBridges"></datalist>
@@ -1119,7 +1122,7 @@ function dhCheck() {
   let pb = "";
   rows.forEach((r, i) => {
     const m = r.querySelector(".pfMode").value, c = dhFor.cartes[i], em = "em" + (i + 1);
-    r.querySelector(".pfRangeL").hidden = m !== "serveur"; r.querySelector(".pfRelayL").hidden = m !== "relais";
+    dhShow(r, m);
     if (pb || !m) return;
     pb = dhProblem(em, c.cidr, c.ip, m, r.querySelector(".pfRange").value, r.querySelector(".pfRelay").value);
     const n = netList.find((x) => x.pont === c.pont), o = n && n.pfsense.find((x) => x.vmid !== dhFor.vmid && (x.dhcp || x.relais));
@@ -1372,8 +1375,25 @@ function pfDhText(mode, rng, relay) {
   if (mode === "relais") return " · relais DHCP vers " + relay.trim();
   return "";
 }
-$("pfOpen").addEventListener("click", () => { loadBridges(); $("pfDlg").showModal(); pfCheck(); });
-$("pfDlgOk").addEventListener("click", () => $("pfDlg").close());
+// Annuler (ou Échap) : les cartes reviennent à leur état à l'ouverture de la fenêtre
+let pfSaved = null;
+const pfFields = ["pfBr", "pfName", "pfCidr", "pfIp", "pfMode", "pfRange", "pfRelay"];
+function pfSnapshot() {
+  return { wan: $("pfWanIn").value, rows: [...$("pfNets").querySelectorAll(".pfrow")].map((r) => pfFields.map((f) => r.querySelector("." + f).value)) };
+}
+function pfRestore(st) {
+  $("pfWanIn").value = st.wan; $("pfNets").replaceChildren();
+  for (const vals of st.rows) {
+    pfAddRow();
+    const r = [...$("pfNets").querySelectorAll(".pfrow")].pop();
+    pfFields.forEach((f, k) => { r.querySelector("." + f).value = vals[k]; });
+  }
+  pfCheck();
+}
+$("pfOpen").addEventListener("click", () => { loadBridges(); pfSaved = pfSnapshot(); $("pfDlg").showModal(); pfCheck(); });
+$("pfDlgOk").addEventListener("click", () => { pfSaved = null; $("pfDlg").close(); });
+$("pfDlgCancel").addEventListener("click", () => $("pfDlg").close());
+$("pfDlg").addEventListener("close", () => { if (pfSaved) { pfRestore(pfSaved); pfSaved = null; } });
 // Réseau proposé pour une nouvelle carte : 10.10.X.0/24 non utilisé par un réseau connu ni une autre carte
 function pfFreeCidr() {
   const used = new Set([...netList.map((n) => n.cidr), ...[...$("pfNets").querySelectorAll(".pfCidr")].map((i) => i.value.trim())]);
@@ -1382,7 +1402,7 @@ function pfFreeCidr() {
 }
 function pfAddRow() {
   const rows = $("pfNets").querySelectorAll(".pfrow");
-  if (rows.length >= 3) return;
+  if (rows.length >= 31) return; // Proxmox : 32 cartes par VM (net0 à net31), dont le WAN
   const cidr = pfFreeCidr(), base = cidr.replace(/\.0\/24$/, "");
   const br = el("input", { class: "pfBr", list: "pfBridges", placeholder: "pont (ex. vmbr1)", maxlength: "32", spellcheck: "false", "aria-label": "Pont de la carte" });
   const nm = el("input", { class: "pfName", placeholder: "ex. Lan-Server", maxlength: "30", "aria-label": "Nom lisible du réseau" });
@@ -1430,8 +1450,8 @@ function pfCheck() {
   if (!isPfModel()) return;
   const rows = [...$("pfNets").querySelectorAll(".pfrow")];
   rows.forEach((r, i) => { const m = r.querySelector(".pfMode").value; r.querySelector(".pfEm").textContent = "em" + (i + 1);
-    r.querySelector(".pfRangeL").hidden = m !== "serveur"; r.querySelector(".pfRelayL").hidden = m !== "relais"; });
-  $("pfAdd").disabled = rows.length >= 3;
+    dhShow(r, m); });
+  $("pfAdd").disabled = rows.length >= 31;
   let pb = "";
   const wan = val("pfWanIn"), seen = new Set();
   if (!wan) pb = "Indiquez le pont de la carte WAN.";
@@ -1452,6 +1472,12 @@ function pfCheck() {
   for (const id of ["pfErr", "pfDlgErr"]) { $(id).hidden = !pb; $(id).textContent = pb; }
   $("cGo").disabled = !!pb; $("cGo").title = pb;
   pfSummary();
+}
+// dhShow : plage ou serveur relayé selon le choix ; sans DHCP, la place reste réservée (colonnes alignées)
+function dhShow(r, m) {
+  const rg = r.querySelector(".pfRangeL"), rl = r.querySelector(".pfRelayL");
+  rg.hidden = m === "relais"; rl.hidden = m !== "relais";
+  rg.style.visibility = m === "serveur" ? "" : "hidden";
 }
 // dhProblem : serveur DHCP (plage dans le réseau, sans l'adresse de pfSense) ou relais (adresse hors du réseau)
 function dhProblem(em, cidr, ipv, mode, rng, relay) {

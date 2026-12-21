@@ -90,6 +90,7 @@ type Fake struct {
 	// NetNeedsReboot : la carte d'une VM n'a son adresse qu'après un redémarrage (modèle dont l'agent écrit le
 	// profil réseau quand NetworkManager tourne déjà : profil lu seulement au démarrage suivant)
 	NetNeedsReboot bool
+	NoDHCP         bool          // réseau sans serveur DHCP : avant le redémarrage, aucune adresse (avec NetNeedsReboot)
 	Lag            time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
 	// Comptes et droits (droits.go)
 	roles       map[string]map[string]bool
@@ -384,8 +385,18 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		ifs := []map[string]interface{}{
 			{"name": "lo", "ip-addresses": []map[string]string{{"ip-address": "127.0.0.1", "ip-address-type": "ipv4"}}},
 		}
-		if !f.NetNeedsReboot || v.rebooted {
-			ifs = append(ifs, map[string]interface{}{"name": "ens18", "ip-addresses": []map[string]string{{"ip-address": fmt.Sprintf("192.0.2.%d", 50+id-8000), "ip-address-type": "ipv4"}}})
+		// adresse : fixe (lab.env) une fois l'agent VM Factory passé ; sinon, ou avant le redémarrage qui applique le
+		// profil réseau (NetNeedsReboot), adresse DHCP du profil d'origine du modèle, ou aucune sur un réseau sans DHCP
+		addr := fmt.Sprintf("192.0.2.%d", 50+id-8000)
+		static := f.staticIP(v)
+		switch {
+		case static != "" && (!f.NetNeedsReboot || v.rebooted) && now.Sub(v.booted) >= f.AgentDone:
+			addr = static
+		case f.NetNeedsReboot && !v.rebooted && f.NoDHCP:
+			addr = ""
+		}
+		if addr != "" {
+			ifs = append(ifs, map[string]interface{}{"name": "ens18", "ip-addresses": []map[string]string{{"ip-address": addr, "ip-address-type": "ipv4"}}})
 		}
 		// pfSense configuré (instance installée et redémarré depuis) : adresses de ses LAN, d'après son config.xml
 		if _, lan := f.pfState(v); lan != "" && now.Sub(v.booted) >= f.AgentDone {
@@ -696,6 +707,23 @@ func (f *Fake) pfState(v *VM) (instance, lan string) {
 		v.pfLan = string(m[1])
 	}
 	return v.pfInst, v.pfLan
+}
+
+var (
+	reFakeIP     = regexp.MustCompile(`(?m)^LAB_IP='?([0-9.]+)'?`)
+	reFakeStatic = regexp.MustCompile(`(?m)^LAB_NET_MODE='?static'?`)
+)
+
+// staticIP : adresse fixe des réglages reçus par la VM (CD ou agent invité), "" en DHCP ou sans réglages.
+func (f *Fake) staticIP(v *VM) string {
+	src := []byte(v.files["/var/lib/lab-init/incoming.lab.env"])
+	if i := strings.Index(v.cdrom, ":iso/"); i >= 0 {
+		src = append(src, f.isoData[strings.SplitN(v.cdrom[i+5:], ",", 2)[0]]...)
+	}
+	if m := reFakeIP.FindSubmatch(src); m != nil && reFakeStatic.Match(src) {
+		return string(m[1])
+	}
+	return ""
 }
 
 var reFakePatch = regexp.MustCompile(`VMF_PATCH_ID='([^']+)'`)
