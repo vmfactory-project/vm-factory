@@ -377,6 +377,7 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	if err != nil {
 		return "", err
 	}
+	dropIPs(job.Server, vmid)
 	j.update(job, func(x *Job) { x.VMID = vmid })
 	kept := func(e error) error { // la VM reste en place pour examen : l'utilisateur peut la supprimer depuis la page
 		return fmt.Errorf("%v (la VM %d est conservée pour examen ; supprimez-la depuis « Mes VM »)", e, vmid)
@@ -460,6 +461,7 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	if m := reLabIP.FindSubmatch(v.ConfigFiles["lab.env"]); m != nil && reLabStatic.Match(v.ConfigFiles["lab.env"]) {
 		want = string(m[1])
 	}
+	written := 0 // passages depuis que l'agent a écrit le profil réseau
 	for !dhcpInternal && time.Now().Before(end) {
 		ips, err = c.AgentIPv4(vmid)
 		if err == nil && len(ips) > 0 && (want == "" || hasIP(ips, want)) {
@@ -470,7 +472,14 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		// (DHCP) reste actif jusqu'au démarrage suivant. Un redémarrage, une fois.
 		if !rebooted && err == nil {
 			if log, e := c.AgentReadFile(vmid, "/var/log/lab-init.log"); e == nil {
-				if i := strings.LastIndex(log, "Nouvelle instance"); i >= 0 && strings.Contains(log[i:], "aucune fonctionnalité demandée") {
+				// Adresse fixe : le profil est écrit à la toute fin de la première partie de l'agent ; si l'adresse n'est
+				// toujours pas là trois passages plus tard, inutile d'attendre la suite (sur un réseau sans DHCP, la VM
+				// cherche une adresse pendant près d'une minute avant que l'agent ne finisse).
+				i := strings.LastIndex(log, "Nouvelle instance")
+				if i >= 0 && want != "" && strings.Contains(log[i:], "] Réseau (NetworkManager") {
+					written++
+				}
+				if i >= 0 && (written > 3 || strings.Contains(log[i:], "aucune fonctionnalité demandée")) {
 					rebooted = true
 					step("redémarrage pour appliquer le réseau")
 					if e := c.Reboot(vmid); e != nil {

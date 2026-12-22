@@ -107,4 +107,4 @@ func PageParts() (css, body, js string, err error) {
 
 // PageVersion : version de VM Factory (serveur et page). La page intégrée au lanceur la compare à celle du conteneur
 // et avertit si elles diffèrent (lanceur ou conteneur à mettre à jour).
-const PageVersion = "2i.15 (essai)"
+const PageVersion = "2i.16 (essai)"

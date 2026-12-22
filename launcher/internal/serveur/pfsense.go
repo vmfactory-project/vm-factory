@@ -295,6 +295,7 @@ func (j *Jobs) createRouter(c *pve.Client, job *Job, r CreateRequest, v *plan.VM
 	if err != nil {
 		return "", 0, err
 	}
+	dropIPs(job.Server, vmid)
 	j.update(job, func(x *Job) { x.VMID = vmid })
 	kept := func(e error) error {
 		return fmt.Errorf("%v (la VM %d est conservée pour examen ; supprimez-la depuis « Mes VM »)", e, vmid)

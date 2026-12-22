@@ -231,6 +231,34 @@ func pfsenseCase(t *testing.T, level string) {
 		t.Fatalf("suppression de D : %+v", r)
 	}
 	back, _ = pve.LoadConfig(file)
+	// VM en adresse fixe supprimée : son adresse redevient libre, et la VM qui reprend son numéro n'en hérite pas
+	fixed := func(name string) string {
+		return strings.TrimSuffix(linux(name, "lab2", "10.10.20.2", "fixe"), "}") + `,"ip":"10.10.20.77"}`
+	}
+	if level == "" {
+		fake.LateWait = time.Hour // réseau sans DHCP : la fin de l'agent n'arrive pas, le redémarrage ne l'attend plus
+	}
+	for i, name := range []string{"fixe-un", "fixe-deux"} {
+		v := wait(call("POST", "/api/vm/creer", fixed(name)))
+		if v.State != "ok" || !strings.Contains(v.Message, "10.10.20.77") {
+			t.Fatalf("%s en 10.10.20.77 (essai %d) : %+v", name, i+1, v)
+		}
+		ipCacheMu.Lock()
+		ipCache["demo/"+strconv.Itoa(v.VMID)] = ipEntry{[]string{"10.10.20.77"}, time.Now()} // vue par le tableau de bord
+		ipCacheMu.Unlock()
+		if w := call("POST", "/api/vm/creer", fixed("fixe-double")); w.Code == 200 {
+			t.Fatalf("adresse d'une VM existante acceptée : %s", w.Body.String())
+		}
+		if r := wait(call("POST", "/api/vm/action", `{"srv":"demo","vmid":`+strconv.Itoa(v.VMID)+`,"action":"supprimer"}`)); r.State != "ok" {
+			t.Fatalf("suppression : %+v", r)
+		}
+		ipCacheMu.Lock()
+		_, still := ipCache["demo/"+strconv.Itoa(v.VMID)]
+		ipCacheMu.Unlock()
+		if still {
+			t.Fatal("adresse d'une VM supprimée gardée en mémoire")
+		}
+	}
 	for _, n := range fake.ISOs() {
 		if strings.Contains(n, "vmf-"+strconv.Itoa(pd.VMID)+"-") {
 			t.Fatalf("CD de D resté après sa suppression : %s", n)

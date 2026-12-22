@@ -607,10 +607,8 @@ func (s *Server) takenIPs(p Proxmox) map[string][]string {
 	nets := internalNets(cfg, guests)
 	ipCacheMu.Lock()
 	defer ipCacheMu.Unlock()
-	for key, e := range ipCache {
-		if !strings.HasPrefix(key, p.ID+"/") {
-			continue
-		}
+	for _, id := range ids { // VM existantes seulement (pas celles supprimées hors de VM Factory)
+		e := ipCache[fmt.Sprintf("%s/%d", p.ID, id)]
 		for _, ip := range e.ips {
 			for _, n := range nets {
 				if n.CIDR != "" && inCIDR(ip, n.CIDR) {
@@ -741,6 +739,14 @@ var (
 	ipCache   = map[string]ipEntry{}
 )
 
+// dropIPs : oublie les adresses vues d'une VM (supprimée, ou nouvelle VM qui reprend un numéro) : sinon elles
+// passeraient pour déjà prises, et s'afficheraient pour la nouvelle VM pendant sa création.
+func dropIPs(srv string, vmid int) {
+	ipCacheMu.Lock()
+	delete(ipCache, fmt.Sprintf("%s/%d", srv, vmid))
+	ipCacheMu.Unlock()
+}
+
 func (s *Server) poolIPs(srv string, c *pve.Client, guests []pve.Guest, busy map[int]bool) map[int][]string {
 	now := time.Now()
 	out := map[int][]string{}
@@ -781,6 +787,7 @@ func (s *Server) poolIPs(srv string, c *pve.Client, guests []pve.Guest, busy map
 // forgetPfSense : une VM supprimée n'est plus un pfSense (son numéro peut resservir à une autre VM).
 func (s *Server) forgetPfSense(srv string, vmid int) {
 	s.majs().drop(srv, vmid)
+	dropIPs(srv, vmid)
 	p, ok := s.find(srv)
 	if !ok {
 		return

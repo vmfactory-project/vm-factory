@@ -90,6 +90,7 @@ type Fake struct {
 	// NetNeedsReboot : la carte d'une VM n'a son adresse qu'après un redémarrage (modèle dont l'agent écrit le
 	// profil réseau quand NetworkManager tourne déjà : profil lu seulement au démarrage suivant)
 	NetNeedsReboot bool
+	LateWait       time.Duration // premier démarrage : attente entre les deux parties de l'agent (réseau sans DHCP)
 	NoDHCP         bool          // réseau sans serveur DHCP : avant le redémarrage, aucune adresse (avec NetNeedsReboot)
 	Lag            time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
 	// Comptes et droits (droits.go)
@@ -554,6 +555,11 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		if now.Sub(v.booted) >= f.AgentDone {
 			if configured {
 				log += "Nouvelle instance (essai) : configuration initiale\n"
+				log += "[early] Réseau (NetworkManager, carte ens18) : essai\n"
+			}
+			if f.LateWait > 0 && !v.rebooted && now.Sub(v.booted) < f.LateWait {
+				reply(w, map[string]interface{}{"content": log})
+				return
 			}
 			log += "lab-init : aucune fonctionnalité demandée\n"
 		}
