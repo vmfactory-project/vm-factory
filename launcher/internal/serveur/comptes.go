@@ -180,6 +180,40 @@ func (a *Accounts) Create(name, pw string, firstOnly bool) error {
 	return nil
 }
 
+// SetPassword remplace le mot de passe d'un compte, après vérification de l'actuel (mêmes blocages que la connexion).
+func (a *Accounts) SetPassword(name, old, pw, addr string) error {
+	if len([]rune(pw)) < minPassword {
+		return fmt.Errorf("mot de passe trop court : %d caractères au moins", minPassword)
+	}
+	if err := a.Check(name, old, addr); err != nil {
+		if errors.Is(err, ErrLocked) {
+			return err
+		}
+		return errors.New("mot de passe actuel incorrect")
+	}
+	if old == pw {
+		return errors.New("le nouveau mot de passe est identique à l'actuel")
+	}
+	h, err := hashPassword(pw)
+	if err != nil {
+		return err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	list := append([]Account(nil), a.list...)
+	for i := range list {
+		if list[i].Name == name {
+			list[i].Hash = h
+			if err := a.save(list); err != nil {
+				return err
+			}
+			a.list = list
+			return nil
+		}
+	}
+	return errors.New("compte introuvable")
+}
+
 // save écrit le fichier de façon sûre (fichier temporaire puis renommage), droits 600.
 func (a *Accounts) save(list []Account) error {
 	data, err := json.MarshalIndent(list, "", "  ")
@@ -304,4 +338,15 @@ func (s *Sessions) Close(tok string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.list, tok)
+}
+
+// CloseOthers ferme toutes les sessions d'un compte, sauf celle-ci (mot de passe changé).
+func (s *Sessions) CloseOthers(account, keep string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for tok, se := range s.list {
+		if se.account == account && tok != keep {
+			delete(s.list, tok)
+		}
+	}
 }

@@ -121,7 +121,7 @@
   .pxhead button { font:inherit; cursor:pointer; }
   .pxhead .mute { color:var(--mute); } .pxhead .small { font-size:12.5px; }
   /* Le reste (choix du serveur, compte, droits) : règles de la page Proxmox elle-même, chargées de /px/head.css */
-  header .pxhead .srvsel { margin-left:0; } header .pxhead .srvbtn { height:40px; } header .pxhead .srvlist { top:46px; z-index:20; } header .pxhead .user { margin-left:0; padding:4px 4px 4px 12px; }
+  header .pxhead .srvsel { margin-left:0; } header .pxhead .srvbtn { height:40px; } header .pxhead .srvlist { top:46px; z-index:20; } header .pxhead .user { margin-left:0; }
   .pxhead [hidden] { display:none !important; }
   /* Premier réglage de l'onglet Proxmox, dans l'apparence Proxmox */
   .pxset { max-width:620px; margin:48px auto; padding:28px; background:#232528; border:1px solid #2F3236; border-radius:12px; display:flex; flex-direction:column; gap:14px; color:#ECEDEF; }
@@ -183,6 +183,11 @@
   #viaList button > span { display:flex; flex-direction:column; gap:3px; } #viaList .small { line-height:1.4; white-space:normal; }
   .viatip { display:none; position:absolute; top:46px; left:0; z-index:21; width:320px; padding:10px 12px; border-radius:8px; background:#2E3034; border:1px solid #4A4E54; color:#ECEDEF; font-size:12.5px; line-height:1.5; box-shadow:0 12px 32px rgba(0,0,0,.45); }
   #viaBtn:hover ~ .viatip, #viaBtn:focus-visible ~ .viatip { display:block; } #viaBtn[aria-expanded=true] ~ .viatip { display:none; }
+  /* Fenêtres du lanceur ouvertes depuis l'onglet Proxmox : ses couleurs */
+  :root[data-mode=proxmox] #dlg { background:#232528; border-color:#3A3D42; color:#ECEDEF; } :root[data-mode=proxmox] #dlg .dh, :root[data-mode=proxmox] #dlg .df { background:#232528; border-color:#34373B; }
+  :root[data-mode=proxmox] #dlg button { background:transparent; border-color:#3A3D42; color:#ECEDEF; } :root[data-mode=proxmox] #dlg button.primary { background:#E57000; border-color:#E57000; color:#141516; }
+  :root[data-mode=proxmox] #dlg .warnbox { background:#3D3418; border-color:#6B5A24; color:#F4D06B; }
+  :root[data-mode=proxmox] #dlg button.dangerfill { background:#E0533D; border-color:#E0533D; color:#fff; }
   body.pxsetup #pxSrvSlot, body.pxsetup #pxUserSlot .user { display:none !important; }
 </style>
 <link rel="stylesheet" href="/px/head.css">
@@ -741,7 +746,9 @@ function showClosed(msg) {
   document.body.replaceChildren(el("main", { style: "max-width:640px;margin:15vh auto;padding:24px;text-align:center" },
     el("h1", { style: "font-size:22px" }, "VM Factory est fermé"), el("p", { class: "subt" }, msg)));
 }
-$("quit").onclick = () => {
+$("quit").onclick = async () => {
+  // État relu au moment du clic : la page ne le relit que toutes les 5 secondes, une création peut venir de commencer
+  try { S = Object.assign({}, S, await api("/api/state")); } catch (e) { /* dernier état connu */ }
   if (S?.busy || UI.job) {
     // Création en cours : avertissement, mais « Tout arrêter » reste possible (rien ne doit rester de la création interrompue)
     openDialog([el("div", { class: "dh" }, el("h2", {}, "Une création est en cours")),

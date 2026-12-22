@@ -1250,3 +1250,38 @@ func TestCreateViaAgent(t *testing.T) {
 		t.Fatalf("un CD a été utilisé : %v %q", fake.ISOs(), fake.CDROM(res.VMID))
 	}
 }
+
+// TestPasswordChange : l'actuel est exigé, l'ancien ne marche plus, les autres sessions sont fermées, la sienne reste.
+func TestPasswordChange(t *testing.T) {
+	s, h := newTestServer(t)
+	mine := sessionOf(t, call(h, "POST", "/api/premier-compte", `{"nom":"alex","motDePasse":"exemple-ancien-1"}`, "", true))
+	other := sessionOf(t, call(h, "POST", "/api/connexion", `{"nom":"alex","motDePasse":"exemple-ancien-1"}`, "", true))
+	if w := call(h, "POST", "/api/mot-de-passe", `{"actuel":"exemple-ancien-1","nouveau":"exemple-nouveau-2"}`, "", true); w.Code != http.StatusUnauthorized {
+		t.Fatalf("accepté sans session : %d", w.Code)
+	}
+	for body, want := range map[string]string{
+		`{"actuel":"faux","nouveau":"exemple-nouveau-2"}`:            "actuel incorrect",
+		`{"actuel":"exemple-ancien-1","nouveau":"court"}`:            "trop court",
+		`{"actuel":"exemple-ancien-1","nouveau":"exemple-ancien-1"}`: "identique",
+	} {
+		if w := call(h, "POST", "/api/mot-de-passe", body, mine, true); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s : %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if w := call(h, "POST", "/api/mot-de-passe", `{"actuel":"exemple-ancien-1","nouveau":"exemple-nouveau-2"}`, mine, true); w.Code != 200 {
+		t.Fatalf("changement refusé : %d %s", w.Code, w.Body.String())
+	}
+	if w := call(h, "GET", "/api/serveurs", "", mine, true); w.Code != 200 {
+		t.Fatalf("sa propre session fermée : %d", w.Code)
+	}
+	if w := call(h, "GET", "/api/serveurs", "", other, true); w.Code != http.StatusUnauthorized {
+		t.Fatalf("autre session encore ouverte : %d", w.Code)
+	}
+	if w := call(h, "POST", "/api/connexion", `{"nom":"alex","motDePasse":"exemple-ancien-1"}`, "", true); w.Code != http.StatusUnauthorized {
+		t.Fatalf("ancien mot de passe accepté : %d", w.Code)
+	}
+	again, err := OpenAccounts(filepath.Dir(s.Accounts.path)) // enregistré : vrai aussi après un redémarrage
+	if err != nil || again.Check("alex", "exemple-nouveau-2", "192.0.2.1") != nil {
+		t.Fatalf("nouveau mot de passe non enregistré : %v", err)
+	}
+}

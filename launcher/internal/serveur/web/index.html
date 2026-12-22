@@ -26,8 +26,10 @@
   .srvlist { position:absolute; top:50px; left:0; z-index:5; width:320px; background:var(--card); border:1px solid var(--line2); border-radius:10px; padding:6px; box-shadow:0 12px 32px rgba(0,0,0,.45); }
   .srvlist button { width:100%; display:flex; align-items:center; gap:10px; padding:10px; border-radius:8px; border:0; background:transparent; color:var(--ink); text-align:left; }
   .srvlist button.sel, .srvlist button:hover { background:#2E3034; }
-  .user { margin-left:auto; display:flex; align-items:center; gap:8px; padding:6px 6px 6px 12px; border:1px solid #34373B; border-radius:999px; font-size:13px; }
-  .user button { background:transparent; border:0; color:#F2A65A; padding:6px 8px; }
+  .user { margin-left:auto; display:flex; align-items:center; gap:8px; font-size:13px; }
+  .user .rightsbtn { height:40px; padding:0 14px; background:transparent; }
+  #pwForm[hidden] { display:none !important; }
+  .user .acct { margin-left:0; } .user .acct .srvbtn { height:40px; border-radius:999px; } .user .acct .srvlist { left:auto; right:0; width:230px; }
   .dot { display:inline-block; flex:none; width:8px; height:8px; border-radius:50%; background:var(--off); } .dot.on { background:var(--ok); } .dot.busy { background:var(--warn); }
   main { margin:0; padding:24px var(--side); display:flex; flex-direction:column; gap:20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; display:flex; flex-direction:column; gap:12px; min-width:0; }
@@ -287,7 +289,10 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div class="srvlist" id="srvList" role="listbox" aria-label="Serveurs Proxmox" hidden></div>
     </div>
-    <div class="user"><button type="button" id="rightsBtn" class="rightsbtn" hidden title="Ce que VM Factory a le droit de faire sur ce serveur">Droits</button><span id="who"></span><button type="button" id="logout">Déconnexion</button></div>
+    <div class="user"><button type="button" id="rightsBtn" class="rightsbtn" hidden title="Ce que VM Factory a le droit de faire sur ce serveur">Droits</button>
+      <div class="srvsel acct" id="acctBox"><button class="srvbtn" id="acctBtn" type="button" aria-haspopup="true" aria-expanded="false"><b id="who"></b>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="srvlist" id="acctList" hidden><button type="button" id="pwOpen">Changer le mot de passe</button><button type="button" id="logout">Se déconnecter</button></div></div></div>
   </div></header>
 
   <main>
@@ -509,6 +514,18 @@
       par une autre adresse que le serveur VM Factory (ex. adresse Tailscale du nœud à distance). Vide : la même adresse que le serveur.</p>
     <label>Adresse<input id="consIn" placeholder="https://192.0.2.10:8006" maxlength="200" spellcheck="false"></label>
     <div class="row" style="margin-top:10px"><span id="consErr" class="small" style="color:var(--bad); flex:1"></span><button class="btn main" type="button" id="consSave">Enregistrer</button></div>
+  </dialog>
+  <!-- Mot de passe du compte VM Factory -->
+  <dialog id="pwDlg" aria-labelledby="pwTitle">
+    <div class="row"><h2 id="pwTitle" style="flex:1">Changer le mot de passe</h2><button class="btn" type="button" id="pwClose">Fermer</button></div>
+    <form id="pwForm" style="display:grid; gap:10px; margin-top:10px">
+      <input id="pwUser" autocomplete="username" hidden>
+      <label>Mot de passe actuel<input id="pwOld" type="password" autocomplete="current-password" required></label>
+      <label>Nouveau mot de passe (12 caractères au moins)<input id="pwNew" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>Confirmer le nouveau mot de passe<input id="pwNew2" type="password" autocomplete="new-password" minlength="12" required></label>
+      <div class="row"><span id="pwErr" class="small" role="alert" style="color:var(--bad); flex:1"></span><button class="btn main" type="submit" id="pwSave">Enregistrer</button></div>
+    </form>
+    <p id="pwDone" role="status" hidden>Mot de passe changé. Les autres appareils connectés à ce compte ont été déconnectés.</p>
   </dialog>
   <!-- Instantanés d'une VM (créer, revenir, supprimer) -->
   <dialog id="snDlg" aria-labelledby="snTitle" class="tutodlg">
@@ -766,7 +783,7 @@ async function start() {
     if (st.premierLancement) { $("fCodeWrap").hidden = !st.codeRequis; $("fCode").required = !!st.codeRequis; return show("first"); }
     if (!st.compte) return show("login");
     $("who").textContent = st.compte;
-    $("logout").hidden = !!st.sansConnexion; // connexion désactivée (serveur limité à ce PC) : rien à fermer
+    $("acctBox").hidden = !!st.sansConnexion; // sans compte (serveur intégré au lanceur) : ni nom, ni déconnexion
     show("app");
     defaultLayout = readLayout(); fixBas(); // disposition d'origine, avant celle d'un serveur
     await loadServers();
@@ -798,7 +815,23 @@ $("loginForm").addEventListener("submit", async (ev) => {
   try { await api("/api/connexion", { nom: $("lName").value, motDePasse: $("lPw").value }); $("lPw").value = ""; start(); }
   catch (e) { err.hidden = false; err.textContent = e.message; }
 });
-$("logout").addEventListener("click", async () => { clearTimeout(timer); await api("/api/deconnexion", {}).catch(() => {}); show("login"); });
+const acctMenu = (open) => { $("acctList").hidden = !open; $("acctBtn").setAttribute("aria-expanded", String(open)); };
+$("acctBtn").addEventListener("click", () => acctMenu($("acctList").hidden));
+document.addEventListener("click", (ev) => { if (!$("acctBox").contains(evTarget(ev))) acctMenu(false); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("acctList").hidden) { acctMenu(false); $("acctBtn").focus(); } });
+$("pwOpen").addEventListener("click", () => { acctMenu(false); $("pwForm").reset(); $("pwErr").textContent = ""; $("pwUser").value = $("who").textContent; $("pwForm").hidden = false; $("pwDone").hidden = true; $("pwDlg").showModal(); });
+$("pwClose").addEventListener("click", () => $("pwDlg").close());
+$("pwDlg").addEventListener("close", () => $("pwForm").reset()); // aucun mot de passe gardé dans la page
+$("pwForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = $("pwErr"); err.textContent = "";
+  if ($("pwNew").value !== $("pwNew2").value) { err.textContent = "Les deux mots de passe sont différents."; return; }
+  $("pwSave").disabled = true;
+  try { await api("/api/mot-de-passe", { actuel: $("pwOld").value, nouveau: $("pwNew").value }); $("pwForm").reset(); $("pwForm").hidden = true; $("pwDone").hidden = false; }
+  catch (e) { err.textContent = e.status === 404 ? "Le conteneur doit d'abord être mis à jour." : e.message; }
+  finally { $("pwSave").disabled = false; }
+});
+$("logout").addEventListener("click", async () => { acctMenu(false); clearTimeout(timer); await api("/api/deconnexion", {}).catch(() => {}); show("login"); });
 
 $("srvBtn").addEventListener("click", () => {
   const l = $("srvList"); l.hidden = !l.hidden; $("srvBtn").setAttribute("aria-expanded", String(!l.hidden));

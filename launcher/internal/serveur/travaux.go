@@ -77,7 +77,22 @@ func (j *Jobs) update(job *Job, f func(*Job)) {
 	f(job)
 }
 
+// deleting : la VM de cette création est-elle en cours de suppression (ou vient-elle de l'être) depuis VM Factory ?
+func (j *Jobs) deleting(job *Job) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, x := range j.list {
+		if x.Action == "supprimer" && x.Server == job.Server && x.VMID == job.VMID && !x.Started.Before(job.Started) && x.State != "echec" {
+			return true
+		}
+	}
+	return false
+}
+
 func (j *Jobs) finish(job *Job, err error, okMsg string) {
+	if err != nil && job.Action == "creer" && strings.Contains(err.Error(), errStopped.Error()) && j.deleting(job) {
+		err = errDeleted // supprimer commence par arrêter : la VM n'est pas « conservée »
+	}
 	j.update(job, func(x *Job) {
 		x.Ended = time.Now()
 		if err != nil {

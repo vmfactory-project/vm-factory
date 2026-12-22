@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/premier-compte", s.api(false, s.firstAccount))
 	mux.HandleFunc("/api/connexion", s.api(false, s.login))
 	mux.HandleFunc("/api/deconnexion", s.api(true, s.logout))
+	mux.HandleFunc("/api/mot-de-passe", s.api(true, s.passwordSet))
 	mux.HandleFunc("/api/serveurs", s.api(true, s.servers))
 	mux.HandleFunc("/api/tableau", s.api(true, s.dashboard))
 	mux.HandleFunc("/api/vm/creer", s.api(true, s.createVM))
@@ -320,6 +321,34 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ string) {
 		s.Sessions.Close(c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// passwordSet change le mot de passe du compte connecté (l'actuel est exigé) et ferme ses autres sessions.
+func (s *Server) passwordSet(w http.ResponseWriter, r *http.Request, account string) {
+	var q struct {
+		Old string `json:"actuel"`
+		New string `json:"nouveau"`
+	}
+	if err := readJSON(w, r, &q); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.NoLogin {
+		writeErr(w, http.StatusBadRequest, "aucun compte n'est utilisé sur ce PC")
+		return
+	}
+	if err := s.Accounts.SetPassword(account, q.Old, q.New, clientAddr(r)); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, ErrLocked) {
+			code = http.StatusTooManyRequests
+		}
+		writeErr(w, code, err.Error())
+		return
+	}
+	if c, err := r.Cookie(cookieName); err == nil {
+		s.Sessions.CloseOthers(account, c.Value)
+	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
