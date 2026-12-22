@@ -179,9 +179,13 @@
   .netgrid input { height:36px; font-family:ui-monospace, Consolas, monospace; font-size:13px; }
   .empty { display:flex; flex-direction:column; align-items:center; gap:6px; padding:28px 16px; border:1px dashed var(--field); border-radius:8px; text-align:center; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
-  #pxVia { height:40px; padding:0 10px; border:1px solid #3A3D42; border-radius:8px; background:#222427; color:#ECEDEF; font:14px Inter, system-ui, sans-serif; cursor:pointer; }
+  /* Connexion à Proxmox : même menu que le choix du serveur (règles de /px/head.css), avec une infobulle */
+  #viaList button > span { display:flex; flex-direction:column; gap:3px; } #viaList .small { line-height:1.4; white-space:normal; }
+  .viatip { display:none; position:absolute; top:46px; left:0; z-index:21; width:320px; padding:10px 12px; border-radius:8px; background:#2E3034; border:1px solid #4A4E54; color:#ECEDEF; font-size:12.5px; line-height:1.5; box-shadow:0 12px 32px rgba(0,0,0,.45); }
+  #viaBtn:hover ~ .viatip, #viaBtn:focus-visible ~ .viatip { display:block; } #viaBtn[aria-expanded=true] ~ .viatip { display:none; }
   body.pxsetup #pxSrvSlot, body.pxsetup #pxUserSlot .user { display:none !important; }
 </style>
+<link rel="stylesheet" href="/px/head.css">
 </head>
 <body>
 <header class="top">
@@ -198,7 +202,12 @@
           <button type="button" role="tab" id="app-px" aria-selected="false">Proxmox<span class="bang" id="pxBang" hidden title="Problème critique sur un serveur">!</span></button>
         </div>
         <!-- Qui parle à Proxmox : ce lanceur, ou un conteneur VM Factory installé sur un Proxmox -->
-        <div class="pxonly"><select id="pxVia" aria-label="Connexion à Proxmox" title="Depuis ce PC : rien à installer sur Proxmox, le lanceur reste ouvert pendant les créations. Via un conteneur : VM Factory installé sur un Proxmox, toujours allumé et partageable. Les droits de chaque serveur sont détectés automatiquement."><option value="pc">Depuis ce PC</option><option value="conteneur">Via un conteneur</option></select></div>
+        <div class="pxonly pxhead"><div class="srvsel" id="viaSel">
+          <button class="srvbtn" id="viaBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-describedby="viaTip"><b id="viaName"></b>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <div class="srvlist" id="viaList" role="listbox" aria-label="Connexion à Proxmox" hidden></div>
+          <div class="viatip" id="viaTip" role="tooltip">Choisissez qui pilote Proxmox : ce PC, ou un conteneur VM Factory installé sur un Proxmox. Chaque choix a sa propre liste de serveurs.</div>
+        </div></div>
         <div id="pxSrvSlot" class="pxonly pxhead"></div>
       </div>
     </div>
@@ -369,7 +378,9 @@ const DICT = {
   "Vos VM continuent de fonctionner dans l'hyperviseur. Pour revenir ici, relancez VM Factory.": "Your VMs keep running in the hypervisor. To come back here, start VM Factory again.",
   "VM Factory est fermé": "VM Factory is closed",
   "Connexion à Proxmox": "Proxmox connection", "Depuis ce PC": "From this PC", "Via un conteneur": "Through a container", "Connexion non changée": "Connection not changed",
-  "Depuis ce PC : rien à installer sur Proxmox, le lanceur reste ouvert pendant les créations. Via un conteneur : VM Factory installé sur un Proxmox, toujours allumé et partageable. Les droits de chaque serveur sont détectés automatiquement.": "From this PC: nothing to install on Proxmox, the launcher stays open during creations. Through a container: VM Factory installed on a Proxmox, always on and shareable. The rights on each server are detected automatically.",
+  "Rien à installer sur Proxmox. Le lanceur doit rester ouvert pendant une création.": "Nothing to install on Proxmox. The launcher must stay open during a creation.",
+  "VM Factory installé sur un Proxmox : toujours allumé, utilisable par plusieurs personnes.": "VM Factory installed on a Proxmox: always on, usable by several people.",
+  "Choisissez qui pilote Proxmox : ce PC, ou un conteneur VM Factory installé sur un Proxmox. Chaque choix a sa propre liste de serveurs.": "Choose what drives Proxmox: this PC, or a VM Factory container installed on a Proxmox. Each choice has its own list of servers.",
   "Une opération est en cours sur Proxmox": "An operation is running on Proxmox", "Elle est suivie depuis ce PC : attendez qu'elle se termine avant de quitter VM Factory.": "It is followed from this PC: wait for it to finish before quitting VM Factory.",
   "Si vous quittez maintenant, une VM en cours de création peut rester inachevée sur Proxmox : il faudra la supprimer.": "If you quit now, a VM being created may stay unfinished on Proxmox: you will have to delete it.",
   "Quitter quand même": "Quit anyway", "Vous pouvez fermer cet onglet ; pour revenir, relancez VM Factory.": "You can close this tab; to come back, start VM Factory again.",
@@ -2114,13 +2125,28 @@ function showApp(name) {
 }
 $("app-local").onclick = () => showApp("local");
 $("app-px").onclick = () => showApp("proxmox");
-$("pxVia").onchange = async () => { // autre connexion, autres serveurs : on repart d'une page propre
-  try { await api("/api/source/proxmox/via", { via: $("pxVia").value }); location.reload(); }
-  catch (e) { $("pxVia").value = S.px_via; alertDialog("Connexion non changée", tr(e.message)); }
-};
+const VIAS = [
+  ["pc", "Depuis ce PC", "Rien à installer sur Proxmox. Le lanceur doit rester ouvert pendant une création."],
+  ["conteneur", "Via un conteneur", "VM Factory installé sur un Proxmox : toujours allumé, utilisable par plusieurs personnes."]];
+function viaOpen(on) { $("viaList").hidden = !on; $("viaBtn").setAttribute("aria-expanded", String(on)); }
+function renderVia() {
+  $("viaName").textContent = VIAS.find((v) => v[0] === S.px_via)[1];
+  if ($("viaList").childElementCount) return;
+  $("viaList").append(...VIAS.map(([id, name, sub]) => el("button", { type: "button", role: "option", "aria-selected": String(id === S.px_via), class: id === S.px_via ? "sel" : "", onclick: () => setVia(id) },
+    el("span", {}, el("b", {}, name), el("span", { class: "mute small" }, sub)))));
+}
+async function setVia(via) { // autre connexion, autres serveurs : on repart d'une page propre
+  viaOpen(false);
+  if (via === S.px_via) return;
+  try { await api("/api/source/proxmox/via", { via }); location.reload(); }
+  catch (e) { alertDialog("Connexion non changée", tr(e.message)); }
+}
+$("viaBtn").onclick = () => viaOpen($("viaList").hidden);
+document.addEventListener("click", (ev) => { if (!$("viaSel").contains(ev.target)) viaOpen(false); });
+$("viaSel").addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("viaList").hidden) { viaOpen(false); $("viaBtn").focus(); } });
 function renderPx() {
   if (!S) return;
-  $("pxVia").value = S.px_via;
+  renderVia();
   const setup = S.px_via === "conteneur" && (!S.relais || pxEdit); // « Depuis ce PC » : aucune adresse à régler
   $("pxset").hidden = !setup; $("pxhost").hidden = setup;
   // Réglage de l'adresse du conteneur : la page Proxmox est masquée, ses boutons d'en-tête aussi (sinon « Droits »
@@ -2139,7 +2165,6 @@ async function mountPx() {
     // Contenu embarqué dans le lanceur lui-même (pas de donnée du conteneur à ce stade)
     root.innerHTML = "<style>" + css + "</style>" + html;
   } catch (e) { pxMounted = false; host.replaceWith(Object.assign(host.cloneNode(false), { id: "pxhost" })); $("pxset").hidden = false; $("pxset").textContent = e.message; return; }
-  if (!document.getElementById("pxheadcss")) document.head.append(el("link", { id: "pxheadcss", rel: "stylesheet", href: "/px/head.css" }));
   // L'en-tête de la page rejoint celui du lanceur : choix du serveur à côté des onglets, compte à droite
   const sel = root.querySelector("header.top .srvsel"), usr = root.querySelector("header.top .user");
   if (sel) $("pxSrvSlot").append(sel);
