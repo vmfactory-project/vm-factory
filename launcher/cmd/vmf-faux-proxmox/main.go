@@ -48,7 +48,7 @@ func main() {
 	// Modèle rangé dans un autre pool : visible dans « Autres pools de modèles » (bloc Modèles de la page)
 	fake.AddGuest(fauxpve.VM{VMID: 9003, Name: "vmf-debian-bureau", Pool: "vmfactory", Template: 1, Status: "stopped"})
 	fake.AddGuest(fauxpve.VM{VMID: 9004, Name: "vmf-alma", Pool: "vmfactory", Template: 1, Status: "stopped"})
-	fake.AddGuest(fauxpve.VM{VMID: 105, Name: "fichiers", Pool: "stockage", Status: "running"})
+	fake.AddGuest(fauxpve.VM{VMID: 105, Name: "fichiers", Pool: "stockage", Status: "running", NoAgent: true, Uptime: 9000})
 	fake.AddGuest(fauxpve.VM{VMID: 9500, Name: "vmf-debian13", Pool: "modeles-partages", Template: 1, Status: "stopped"})
 	fake.Grant("/pool/modeles-partages", "PersoVM")
 	if *cluster != "" {

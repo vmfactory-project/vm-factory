@@ -117,6 +117,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/reseaux", s.api(true, s.networksSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
 	mux.HandleFunc("/api/serveurs/suppression", s.api(true, s.deleteSet))
+	mux.HandleFunc("/api/vm/agent", s.api(true, s.guestAgent))
 	mux.HandleFunc("/api/vm/annuler", s.api(true, s.cancelCreate))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	mux.HandleFunc("/api/vm/instantanes", s.api(true, s.snapList))
@@ -413,6 +414,8 @@ type vmRow struct {
 	Pool     string `json:"pool,omitempty"` // modèle ou VM d'un autre pool (vide : pool principal, ou aucun)
 	// OutPool : VM qui n'est pas dans le pool de VM Factory (seulement présentée, ou adoptée)
 	OutPool bool `json:"hors_pool,omitempty"`
+	// Agent : VM allumée sans agent invité : « option » (désactivé dans Proxmox) ou « muet » (absent ou arrêté dans la VM)
+	Agent string `json:"agent,omitempty"`
 	// DeleteOK : suppression activée par l'utilisateur pour cette VM hors du pool
 	DeleteOK bool `json:"suppression,omitempty"`
 }
@@ -526,6 +529,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 			outside = append(outside, vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status})
 		} else {
 			l.OutPool = g.Pool != cfg.Pool
+			if !busy[g.VMID] {
+				l.Agent = agentMissing(p.ID, g)
+			}
 			l.Adopted = l.OutPool || g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax
 			if l.OutPool {
 				l.Pool, l.DeleteOK = g.Pool, cfg.CanDelete(g)
@@ -829,6 +835,7 @@ const ipCacheTTL = 30 * time.Second
 type ipEntry struct {
 	ips []string
 	at  time.Time
+	why string // sans adresse : raison donnée par l'agent invité (pve.AgentWhy)
 }
 
 var (
@@ -869,17 +876,29 @@ func (s *Server) poolIPs(srv string, c *pve.Client, guests []pve.Guest, busy map
 	if len(ask) == 0 {
 		return out
 	}
-	fresh := c.PoolIPs(ask, 4*time.Second)
+	fresh, why := c.PoolIPs(ask, 4*time.Second)
 	ipCacheMu.Lock()
 	defer ipCacheMu.Unlock()
 	for _, g := range ask {
 		ips := fresh[g.VMID]
-		ipCache[fmt.Sprintf("%s/%d", srv, g.VMID)] = ipEntry{ips, now}
+		ipCache[fmt.Sprintf("%s/%d", srv, g.VMID)] = ipEntry{ips, now, why[g.VMID]}
 		if len(ips) > 0 {
 			out[g.VMID] = ips
 		}
 	}
 	return out
+}
+
+// agentMissing : pourquoi l'agent invité d'une VM allumée ne répond pas ("" : il répond, ou on ne sait pas encore). Une VM
+// dont l'agent est muet démarre peut-être encore : on attend trois minutes avant de le dire.
+func agentMissing(srv string, g pve.Guest) string {
+	ipCacheMu.Lock()
+	why := ipCache[fmt.Sprintf("%s/%d", srv, g.VMID)].why
+	ipCacheMu.Unlock()
+	if g.Status != "running" || why == pve.AgentMute && g.Uptime < 180 {
+		return ""
+	}
+	return why
 }
 
 // forgetPfSense : une VM supprimée n'est plus un pfSense (son numéro peut resservir à une autre VM).

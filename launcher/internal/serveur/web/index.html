@@ -70,6 +70,8 @@
   dialog { width:min(680px, calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow:auto; background:var(--card); color:var(--ink); border:1px solid var(--line2); border-radius:12px; padding:22px; }
   .ro { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; border:1px solid #F2A65A; color:#F2A65A; font-size:12px; font-weight:500; white-space:nowrap; }
   .badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; margin-left:8px; border-radius:50%; background:var(--red); color:#fff; font-weight:700; font-size:13px; }
+  .alinks { display:flex; gap:14px; margin-top:6px; flex-wrap:wrap; }
+  .agst { display:flex; gap:8px; align-items:center; font-size:13px; margin:2px 0; } .agstep { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; } .agstep h3 { margin:0 0 6px; font-size:14px; }
   .linkbtn { background:none; border:0; padding:0; color:#F2A65A; text-decoration:underline; cursor:pointer; font:inherit; }
   .btn.sm { height:34px; padding:0 12px; font-size:13px; }
   .audit-grid { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; }
@@ -530,6 +532,37 @@
     <label>Adresse<input id="consIn" placeholder="https://192.0.2.10:8006" maxlength="200" spellcheck="false"></label>
     <div class="row" style="margin-top:10px"><span id="consErr" class="small" style="color:var(--bad); flex:1"></span><button class="btn main" type="button" id="consSave">Enregistrer</button></div>
   </dialog>
+  <!-- Agent invité absent : installation guidée. L'agent d'abord, l'option ensuite : avec l'option seule, Proxmox demande
+       l'arrêt à un agent qui n'existe pas, et l'arrêt propre ne marche plus. -->
+  <dialog id="agDlg" aria-labelledby="agTitle" class="tutodlg">
+    <div class="row"><h2 id="agTitle" style="flex:1"></h2><button class="btn" type="button" id="agClose">Fermer</button></div>
+    <p class="small mute" style="margin:4px 0 10px">L'agent invité (qemu-guest-agent) est un petit programme installé dans la VM. Il donne son adresse à VM Factory et permet de la mettre à jour.</p>
+    <div id="agState" role="status"></div>
+    <div id="agBody">
+      <div class="agstep"><h3>1. Installer l'agent dans la VM</h3>
+        <p class="small mute" style="margin:0 0 8px">VM Factory ne peut pas le faire à votre place : sans agent, il n'a aucun accès à l'intérieur de la VM. Ouvrez sa <a id="agCons" target="_blank" rel="noopener noreferrer" style="color:#F2A65A">console</a> ou une connexion SSH, plus pratique car la console ne permet souvent pas de coller. Puis tapez :</p>
+        <div class="tabs" role="tablist" aria-label="Système de la VM" style="margin-bottom:8px">
+          <button type="button" role="tab" class="agTab" data-s="apt">Debian, Ubuntu, Mint</button>
+          <button type="button" role="tab" class="agTab" data-s="dnf">AlmaLinux, Rocky, Fedora</button>
+          <button type="button" role="tab" class="agTab" data-s="win">Windows</button>
+          <button type="button" role="tab" class="agTab" data-s="autre">Autre</button>
+        </div>
+        <div data-ag="apt"><div class="cmd"><code>sudo apt update</code><button type="button" class="act">Copier</button></div>
+          <div class="cmd"><code>sudo apt install -y qemu-guest-agent</code><button type="button" class="act">Copier</button></div>
+          <p class="small mute" style="margin:6px 0 0">Si « sudo » n'existe pas : tapez d'abord <span class="mono">su -</span>, puis les mêmes commandes sans « sudo ».</p></div>
+        <div data-ag="dnf"><div class="cmd"><code>sudo dnf install -y qemu-guest-agent</code><button type="button" class="act">Copier</button></div>
+          <p class="small mute" style="margin:8px 0 4px">Ces systèmes bloquent d'origine les commandes venant de Proxmox. Pour que VM Factory puisse faire les mises à jour, autorisez-les (SELinux reste actif pour le reste de la VM) :</p>
+          <div class="cmd"><code>sudo sed -i -E 's/^(BLACKLIST_RPC|BLOCK_RPCS)=.*/\1=guest-suspend-disk/; s/^FILTER_RPC_ARGS=.*/FILTER_RPC_ARGS="--block-rpcs=guest-suspend-disk"/' /etc/sysconfig/qemu-ga</code><button type="button" class="act">Copier</button></div>
+          <div class="cmd"><code>echo '(typepermissive virt_qemu_ga_t)' &gt; /tmp/vmf.cil &amp;&amp; sudo semodule -X 300 -i /tmp/vmf.cil</code><button type="button" class="act">Copier</button></div>
+          <div class="cmd"><code>sudo systemctl enable qemu-guest-agent</code><button type="button" class="act">Copier</button></div></div>
+        <div data-ag="win"><p class="small" style="margin:0">Mettez l'ISO <b>virtio-win</b> (pilotes officiels pour Proxmox) dans le lecteur CD de la VM, puis lancez <span class="mono">virtio-win-guest-tools.exe</span> dans Windows. VM Factory affichera l'adresse de la VM, mais ses mises à jour restent gérées par Windows.</p></div>
+        <div data-ag="autre"><p class="small" style="margin:0">Installez le paquet <span class="mono">qemu-guest-agent</span> avec l'outil de votre système, puis activez son service. Les mises à jour depuis VM Factory ne marchent qu'avec <span class="mono">apt</span> ou <span class="mono">dnf</span>.</p></div>
+      </div>
+      <div class="agstep"><h3>2. Activer et vérifier</h3>
+        <p class="small mute" style="margin:0 0 10px" id="agWhy"></p>
+        <div class="row" style="justify-content:flex-end; gap:8px"><span id="agErr" class="small" role="alert" style="color:var(--bad); flex:1"></span><button class="btn main" type="button" id="agGo"></button></div></div>
+    </div>
+  </dialog>
   <!-- Suppression d'une VM hors du pool : dernière question avant de l'activer -->
   <dialog id="udDlg" aria-labelledby="udTitle">
     <h2 id="udTitle">Activer la suppression de cette VM ?</h2>
@@ -830,7 +863,7 @@ const actionNames = { creer: "Création de", demarrer: "Démarrage de", arreter:
 let servers = [], current = null, timer = null, last = null, armed = { vmid: 0, until: 0 };
 let notice = null; // refus d'une action (ex. VM déjà occupée), affiché 15 s dans « Mes VM »
 const dismissed = new Set(); // échecs masqués par l'utilisateur (croix)
-const stepNames = { instantane: "Instantané", creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage", "pfsense-dhcp": "DHCP de pfSense" };
+const stepNames = { agent: "Agent invité", instantane: "Instantané", creer: "Création", demarrer: "Démarrage", arreter: "Arrêt", supprimer: "Suppression", verifier: "Vérification des mises à jour", "mettre-a-jour": "Mise à jour", redemarrer: "Redémarrage", "pfsense-dhcp": "DHCP de pfSense" };
 
 // Version de la page, remplacée par celle du lanceur quand la page est intégrée (serveur.PageParts)
 const PAGE_VERSION = "__VMF_PAGE_VERSION__";
@@ -1095,15 +1128,29 @@ async function refresh() {
 
 // Seuls les ÉCHECS sont affichés au-dessus de la liste (avec une croix pour les masquer) ; une opération
 // en cours s'affiche sur la ligne de sa VM ; une opération réussie se voit dans la liste et dans l'historique.
+const errSeen = new Set(); // échecs déjà transmis au bouton « Signaler un problème » du lanceur
 function renderAlerts(jobs) {
   const box = $("alerts"); box.replaceChildren();
   const items = [];
   if (notice && Date.now() < notice.until) items.push({ text: notice.text });
-  for (const j of jobs) if (j.etat === "echec" && !dismissed.has(j.id)) items.push({ id: j.id, text: (stepNames[j.action] || j.action) + " de " + j.nom + " : échec — " + j.message });
+  for (const j of jobs) {
+    if (j.etat !== "echec") continue;
+    const plain = (stepNames[j.action] || j.action) + " : " + j.message;
+    if (!errSeen.has(j.id)) { errSeen.add(j.id); if (VMF && VMF.onError) VMF.onError(plain); } // gardée pour « Signaler un problème »
+    if (dismissed.has(j.id)) continue;
+    const text = (stepNames[j.action] || j.action) + " de " + j.nom + " : échec — " + j.message, same = items.find((x) => x.text === text);
+    if (same) same.ids.push(j.id); // même échec répété : une seule ligne
+    else items.push({ ids: [j.id], text, plain, vmid: /agent invité/i.test(j.message) ? j.vmid : 0 });
+  }
   for (const it of items) {
     const x = el("button", { type: "button", class: "x", "aria-label": "Masquer ce message", title: "Masquer" }, "×");
-    x.addEventListener("click", () => { if (it.id) dismissed.add(it.id); else notice = null; renderAlerts(jobs); });
-    box.append(el("div", { class: "alert", role: "alert" }, el("span", {}, it.text), x));
+    x.addEventListener("click", () => { if (it.ids) it.ids.forEach((i) => dismissed.add(i)); else notice = null; renderAlerts(jobs); });
+    const links = [], vm = it.vmid && last && last.vms.find((v) => v.vmid === it.vmid);
+    const link = (t, fn) => { const b = el("button", { type: "button", class: "linkbtn" }, t); b.addEventListener("click", fn); links.push(b); };
+    if (vm) link("Installer l'agent invité…", () => openAgent(vm));
+    if (it.plain && VMF && VMF.signaler) link("Signaler ce problème", () => VMF.signaler(it.plain));
+    box.append(el("div", { class: "alert", role: "alert" }, el("span", {}, it.text + (it.ids && it.ids.length > 1 ? " (" + it.ids.length + " fois)" : ""),
+      ...(links.length ? [el("span", { class: "alinks" }, ...links)] : [])), x));
   }
 }
 
@@ -1130,6 +1177,55 @@ function suggestName(d) {
   sugVM = "vm-" + n; sugPf = "pfsense-" + m;
   $("cName").placeholder = isPfModel() ? sugPf : sugVM; domainHint();
 }
+
+// Agent invité absent : lien à la place de l'adresse, et fenêtre d'installation
+function agentLink(v) {
+  const b = el("button", { type: "button", class: "linkbtn", style: "font-family:inherit; text-align:left", title: "Sans agent invité, VM Factory ne voit pas l'adresse de cette VM et ne peut pas la mettre à jour" }, "agent invité absent");
+  b.addEventListener("click", () => openAgent(v));
+  return b;
+}
+let agVM = null, agTimer = 0;
+async function openAgent(v) {
+  agVM = v; $("agTitle").textContent = "Agent invité de « " + v.nom + " »"; $("agErr").textContent = ""; $("agState").replaceChildren(el("span", { class: "small mute" }, "Vérification…"));
+  $("agGo").disabled = true; $("agBody").hidden = true; $("agCons").href = consoleURL(last, v);
+  agSys(/alma|rocky|rhel|centos|fedora|oracle/i.test(v.nom) ? "dnf" : /win/i.test(v.nom) ? "win" : "apt");
+  $("agDlg").showModal(); await agRead(true);
+}
+function agSys(s) {
+  for (const t of ROOT.querySelectorAll(".agTab")) t.setAttribute("aria-selected", String(t.dataset.s === s));
+  for (const e of $("agDlg").querySelectorAll("[data-ag]")) e.hidden = e.dataset.ag !== s;
+}
+for (const t of ROOT.querySelectorAll(".agTab")) t.addEventListener("click", () => agSys(t.dataset.s));
+async function agRead(first) {
+  clearTimeout(agTimer);
+  if (!agVM || !$("agDlg").open) return;
+  let st;
+  try { st = await api("/api/vm/agent?srv=" + encodeURIComponent(current.id) + "&vmid=" + agVM.vmid); }
+  catch (e) { $("agErr").textContent = e.message; agTimer = setTimeout(agRead, 5000); return; }
+  if (!agVM || !$("agDlg").open) return;
+  if (first && st.windows) agSys("win");
+  const line = (ok, t) => el("div", { class: "agst" }, el("span", { class: "dot " + (ok ? "on" : ""), style: ok ? "" : "background:var(--bad)" }), t);
+  const job = last && last.travaux.find((j) => j.etat === "en_cours" && j.vmid === agVM.vmid);
+  $("agState").replaceChildren(
+    line(st.option, st.option ? "Option « Agent QEMU » activée dans Proxmox" : st.attente ? "Option « Agent QEMU » activée, mais la VM doit être redémarrée" : "Option « Agent QEMU » désactivée dans Proxmox"),
+    line(st.repond, st.repond ? "L'agent répond : tout est en place." : !st.allumee ? "VM éteinte : allumez-la pour installer l'agent." : st.option ? "L'agent ne répond pas dans la VM." : "Agent dans la VM : inconnu tant que l'option est désactivée."),
+    ...(job ? [el("div", { class: "agst" }, el("span", { class: "spin", "aria-hidden": "true" }), (stepNames[job.action] || job.action) + " : " + job.etape)] : []));
+  $("agBody").hidden = !!st.repond;
+  $("agGo").textContent = st.option ? "Vérifier de nouveau" : st.allumee ? "C'est installé : activer et redémarrer la VM" : "Activer l'option";
+  $("agGo").dataset.mode = st.option ? "lire" : "activer";
+  $("agWhy").textContent = st.option ? "L'option est déjà activée : une fois l'agent installé et démarré, il doit répondre aussitôt."
+    : "VM Factory active l'option dans Proxmox" + (st.allumee ? ", arrête la VM (arrêt propre, forcé au bout de 60 secondes), puis la rallume. Enregistrez d'abord votre travail dans la VM." : ". Elle sera prise en compte au prochain démarrage.");
+  $("agGo").disabled = !!job || (!st.option && (!!R.lecture_seule || !R.marche));
+  agTimer = setTimeout(agRead, 4000);
+}
+$("agGo").addEventListener("click", async () => {
+  $("agErr").textContent = ""; $("agGo").disabled = true;
+  try { if ($("agGo").dataset.mode === "activer") { await api("/api/vm/agent", { srv: current.id, vmid: agVM.vmid }); await refresh(); } }
+  catch (e) { $("agErr").textContent = e.message; }
+  agRead();
+});
+$("agClose").addEventListener("click", () => $("agDlg").close());
+$("agDlg").addEventListener("close", () => { clearTimeout(agTimer); agVM = null; refresh(); });
 
 // Suppression d'une VM hors du pool : trois clics en 5 secondes (le bouton se remplit à chaque clic), puis une fenêtre
 let unlock = { vmid: 0, n: 0, until: 0 };
@@ -1210,7 +1306,7 @@ function renderVMs(d) {
     box.append(el("div", { class: "vm", role: "listitem" },
       nameCell(v.nom, String(v.vmid), v.hors_pool ? el("div", {}, el("span", { class: "tagpool out" }, "hors pool" + (v.pool ? " · " + v.pool : "")), ...(v.suppression ? [relockBtn(v)] : [])) : null),
       el("div", { class: "c-state" }, stateCell(on ? "Allumée" : "Éteinte", on ? "on" : "", job)),
-      el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : (on && !job ? "en attente…" : "—")),
+      el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : v.agent && !job ? agentLink(v) : (on && !job ? "en attente…" : "—")),
       el("div", { class: "acts" }, ...(v.adoptee ? [adoptBtn(v, false)] : []), snapBtn(v), cons, power, del)));
   }
   renderOutside(d); renderOthers(d);
@@ -1916,6 +2012,8 @@ function renderMaj() {
 }
 // Boutons de la ligne grisés dès le clic : un second clic avant le lancement ne relance rien.
 async function majAction(vmid, action, extra, row) {
+  const vm = last && last.vms.find((v) => v.vmid === vmid);
+  if (action !== "redemarrer" && vm && vm.agent) return openAgent(vm); // sans agent, ni vérification ni mise à jour
   $("majErr").hidden = true;
   const btns = row ? [...row.querySelectorAll("button")].filter((b) => !b.disabled) : [];
   for (const b of btns) b.disabled = true;
@@ -1961,7 +2059,7 @@ function renderMajJobs(jobs) {
 }
 $("majAll").addEventListener("click", async () => {
   if (!majData) return;
-  for (const v of majData.vms) if (v.etat === "running" && !(v.info && v.info.sans_apt)) await majAction(v.vmid, "verifier");
+  for (const v of majData.vms) if (v.etat === "running" && !(v.info && v.info.sans_apt) && !((last && last.vms) || []).some((x) => x.vmid === v.vmid && x.agent)) await majAction(v.vmid, "verifier");
 });
 
 // Lien direct vers la bonne page de l'interface de Proxmox. Proxmox garde la page affichée dans la fin de

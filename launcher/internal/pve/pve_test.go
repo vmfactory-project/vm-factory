@@ -309,7 +309,7 @@ func TestDashboardReads(t *testing.T) {
 		{VMID: 8003, Name: "vmf-lente", Pool: "vmfactory", Status: "running"},               // agent absent (501)
 		{VMID: 9001, Name: "vmf-debian", Pool: "vmfactory", Template: 1, Status: "stopped"}, // modèle
 	}
-	ips := c.PoolIPs(guests, 2*time.Second)
+	ips, _ := c.PoolIPs(guests, 2*time.Second)
 	if len(ips) != 1 || len(ips[8002]) != 1 || ips[8002][0] != "192.0.2.50" {
 		t.Fatalf("adresses incorrectes : %v", ips)
 	}

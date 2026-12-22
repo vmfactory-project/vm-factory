@@ -12,7 +12,7 @@ import (
 func TestPoolIPsStopped(t *testing.T) {
 	const key = "arret/8006"
 	ipCacheMu.Lock()
-	ipCache[key] = ipEntry{[]string{"10.10.10.15"}, time.Now()}
+	ipCache[key] = ipEntry{[]string{"10.10.10.15"}, time.Now(), ""}
 	ipCacheMu.Unlock()
 	defer dropIPs("arret", 8006)
 	s := &Server{}

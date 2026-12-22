@@ -29,6 +29,9 @@ type VM struct {
 	Template int    `json:"template,omitempty"`
 	Type     string `json:"type,omitempty"`
 	Node     string `json:"node"`
+	Uptime   int64  `json:"uptime,omitempty"`
+	NoAgent  bool   `json:"-"` // option « Agent QEMU » désactivée (activée par PUT config, prise en compte au démarrage)
+	Mute     bool   `json:"-"` // option activée, mais qemu-guest-agent absent de la VM
 	booted   time.Time
 	cdrom    string
 	changed  time.Time // dernier changement d'état, et état d'avant (retard de /cluster/resources)
@@ -357,7 +360,24 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 			out["ide2"] = v.cdrom
 		}
 		reply(w, out)
+	case what == "pending":
+		list := []map[string]interface{}{{"key": "ostype", "value": "l26"}}
+		on := map[string]interface{}{"key": "agent", "value": "1"}
+		if v.NoAgent {
+			on = map[string]interface{}{"key": "agent"}
+			if x := v.conf["agent"]; x != "" {
+				on["pending"] = x
+			}
+		}
+		reply(w, append(list, on))
+	case strings.HasPrefix(what, "agent/") && v.NoAgent:
+		fail(w, 500, "No QEMU guest agent configured")
+	case strings.HasPrefix(what, "agent/") && v.Mute:
+		fail(w, 500, "QEMU guest agent is not running")
 	case what == "status/start" && r.Method == http.MethodPost:
+		if v.conf["agent"] != "" {
+			v.NoAgent = false
+		}
 		v.previous, v.changed = v.Status, now
 		v.Status, v.booted, v.reboot, v.rebooted = "running", now, false, false
 		reply(w, f.addTask("qmstart", id))
@@ -391,7 +411,7 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		}
 		// adresse : fixe (lab.env) une fois l'agent VM Factory passé ; sinon, ou avant le redémarrage qui applique le
 		// profil réseau (NetNeedsReboot), adresse DHCP du profil d'origine du modèle, ou aucune sur un réseau sans DHCP
-		addr := fmt.Sprintf("192.0.2.%d", 50+id-8000)
+		addr := fmt.Sprintf("192.0.2.%d", (50+id)%250)
 		static := f.staticIP(v)
 		switch {
 		case static != "" && (!f.NetNeedsReboot || v.rebooted) && now.Sub(v.booted) >= f.AgentDone:

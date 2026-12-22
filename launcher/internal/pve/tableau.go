@@ -122,9 +122,9 @@ func (c *Client) shown(g Guest) bool {
 }
 
 // PoolIPs : adresses IPv4 des VM allumées du pool, demandées en parallèle à l'agent invité.
-// Une VM dont l'agent ne répond pas (pas encore démarré, absent) est simplement absente du résultat.
-func (c *Client) PoolIPs(guests []Guest, wait time.Duration) map[int][]string {
-	out := map[int][]string{}
+// Une VM dont l'agent ne répond pas est absente du résultat ; la seconde liste dit pourquoi (AgentWhy).
+func (c *Client) PoolIPs(guests []Guest, wait time.Duration) (map[int][]string, map[int]string) {
+	out, why := map[int][]string{}, map[int]string{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, g := range guests {
@@ -134,10 +134,13 @@ func (c *Client) PoolIPs(guests []Guest, wait time.Duration) map[int][]string {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			if ips, err := c.AgentIPv4(id); err == nil && len(ips) > 0 {
-				mu.Lock()
+			ips, err := c.AgentIPv4(id)
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil && len(ips) > 0 {
 				out[id] = ips
-				mu.Unlock()
+			} else if w := AgentWhy(err); w != "" {
+				why[id] = w
 			}
 		}(g.VMID)
 	}
@@ -149,11 +152,14 @@ func (c *Client) PoolIPs(guests []Guest, wait time.Duration) map[int][]string {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	copyOut := make(map[int][]string, len(out))
+	copyOut, copyWhy := make(map[int][]string, len(out)), make(map[int]string, len(why))
 	for k, v := range out {
 		copyOut[k] = v
 	}
-	return copyOut
+	for k, v := range why {
+		copyWhy[k] = v
+	}
+	return copyOut, copyWhy
 }
 
 // LiveStatus remplace l'état des VM du pool par leur état EN DIRECT. La liste générale de Proxmox

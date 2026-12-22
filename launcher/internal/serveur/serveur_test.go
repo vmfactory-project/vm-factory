@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1369,6 +1370,49 @@ func TestOutPoolVMs(t *testing.T) {
 	if err := s.list()[0].Client.Stop(100); err != nil {
 		t.Fatalf("arrêt d'une VM adoptée : %v", err)
 	}
+	// VM adoptée sans agent invité : signalée, vérification refusée tout de suite avec un message clair, puis option
+	// activée et VM redémarrée ; paquet absent de la VM : échec expliqué
+	fake.AddGuest(fauxpve.VM{VMID: 109, Name: "sans-agent", Status: "running", NoAgent: true})
+	fake.AddGuest(fauxpve.VM{VMID: 110, Name: "sans-paquet", Status: "running", NoAgent: true, Mute: true})
+	s.Jobs.Poll, agentInstallWait = 5*time.Millisecond, 200*time.Millisecond
+	defer func() { agentInstallWait = 4 * time.Minute }()
+	if w := req("GET", "/api/vm/agent?srv=demo&vmid=109", ""); w.Code != 400 {
+		t.Fatalf("agent d'une VM non adoptée : %d", w.Code)
+	}
+	for _, x := range []struct{ id, want string }{{"109", "ok"}, {"110", "echec"}} {
+		req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":`+x.id+`,"adopter":true}`)
+		seen := ""
+		for _, v := range look().VMs {
+			if v.VMID == atoi(x.id) {
+				seen = v.Agent
+			}
+		}
+		if seen != pve.AgentOption {
+			t.Fatalf("agent absent de la VM %s non signalé : %q", x.id, seen)
+		}
+		if w := req("POST", "/api/maj/action", `{"srv":"demo","vmid":`+x.id+`,"action":"verifier"}`); w.Code != 400 || !strings.Contains(w.Body.String(), "Agent QEMU") {
+			t.Fatalf("vérification sans agent : %d %s", w.Code, w.Body.String())
+		}
+		if w := req("POST", "/api/vm/agent", `{"srv":"demo","vmid":`+x.id+`}`); w.Code != 200 {
+			t.Fatalf("activation : %d %s", w.Code, w.Body.String())
+		}
+		var j Job
+		for i := 0; i < 400 && (j.State == "" || j.State == "en_cours"); i++ {
+			time.Sleep(5 * time.Millisecond)
+			j = s.Jobs.Snapshot("demo")[0]
+		}
+		if j.State != x.want || x.want == "echec" && !strings.Contains(j.Message, "qemu-guest-agent est installé") {
+			t.Fatalf("VM %s : %+v", x.id, j)
+		}
+		var st pve.AgentState
+		_ = json.Unmarshal(req("GET", "/api/vm/agent?srv=demo&vmid="+x.id, "").Body.Bytes(), &st)
+		if !st.Option || st.Pending || st.Replies != (x.want == "ok") {
+			t.Fatalf("état de l'agent de %s : %+v", x.id, st)
+		}
+		req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":`+x.id+`,"adopter":false}`)
+		fake.Remove(atoi(x.id))
+	}
+
 	// Suppression activée pour UNE VM adoptée : elle seule devient supprimable ; refusée pour une VM non adoptée ou du pool
 	allow := func(id, on string) int {
 		return req("POST", "/api/serveurs/suppression", `{"srv":"demo","vmid":`+id+`,"activer":`+on+`}`).Code
@@ -1400,3 +1444,5 @@ func TestOutPoolVMs(t *testing.T) {
 		t.Fatalf("rendre : %d", w.Code)
 	}
 }
+
+func atoi(s string) int { n, _ := strconv.Atoi(s); return n }

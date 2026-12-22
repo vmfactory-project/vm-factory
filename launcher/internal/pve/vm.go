@@ -31,6 +31,7 @@ type Guest struct {
 	Status   string `json:"status"`
 	Template int    `json:"template"` // 1 = modèle
 	Type     string `json:"type"`     // qemu (VM) ou lxc (conteneur)
+	Uptime   int64  `json:"uptime"`   // secondes depuis le démarrage
 }
 
 // Version : version de Proxmox VE (sert aussi à vérifier le jeton et l'empreinte).

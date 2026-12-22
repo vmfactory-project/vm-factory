@@ -167,6 +167,7 @@ func (s *Server) adoptSet(w http.ResponseWriter, r *http.Request, _ string) {
 		keep = append(keep, f.VMID)
 	}
 	cfg.Adopted = keep
+	dropIPs(p.ID, f.VMID)                     // adresse et état de l'agent invité relus tout de suite
 	cfg.DeleteOK = onlyIn(cfg.DeleteOK, keep) // VM rendue : sa suppression est de nouveau bloquée
 	if _, err := s.storeConfig(p.ID, cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

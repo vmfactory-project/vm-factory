@@ -797,7 +797,7 @@ function reportContext() {
     if (S && S.px_via === "conteneur" && more.page) L.push(`- ${T[6]} : ${more.page}`);
     if (more.droits) L.push(`- ${T[7]} : ${more.droits}${more.lecture ? ", " + T[8] : ""}`);
   }
-  const errs = [...new Set([...(px && more ? more.erreurs : []), ...ERRS])].slice(0, 3).map((e) => (e.length > 400 ? e.slice(0, 400) + "…" : e).replace(/`/g, "'"));
+  const errs = [...new Set([...ERRS, ...(px && more ? more.erreurs : [])])].slice(0, 3).map((e) => (e.length > 400 ? e.slice(0, 400) + "…" : e).replace(/`/g, "'"));
   return { lines: L, names, errs };
 }
 function reportBody(desc, withErrs) {
@@ -2301,7 +2301,7 @@ async function mountPx() {
   // Choix du serveur et compte : seulement une fois connecté (pas sur l'écran de connexion)
   const onShow = (id) => { for (const n of [sel, usr]) if (n) n.hidden = id !== "app"; };
   onShow("loading");
-  window.VMF_INTEGRE = { root, host, base: "/px", via: S.px_via, headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow, onError: noteErr };
+  window.VMF_INTEGRE = { root, host, base: "/px", via: S.px_via, headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow, onError: noteErr, signaler: (m) => { noteErr(m); openReport(); } };
   document.body.append(el("script", { src: "/px/page.js" }));
 }
 function renderPxSetup() {

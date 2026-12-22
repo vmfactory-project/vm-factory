@@ -163,6 +163,12 @@ func (s *Server) updatesAction(w http.ResponseWriter, r *http.Request, account s
 		return
 	}
 	g, _ := main.Guest(f.VMID)
+	if f.Action != "redemarrer" { // option absente : rien ne peut marcher, inutile d'allumer la VM ou d'attendre 10 minutes
+		if st, err := main.AgentState(f.VMID); err == nil && !st.Option && !(st.Pending && status != "running") {
+			writeErr(w, http.StatusBadRequest, pve.ErrAgentOption.Error())
+			return
+		}
+	}
 	cache := s.majs()
 	var job *Job
 	switch f.Action {

@@ -251,7 +251,7 @@ func pfsenseCase(t *testing.T, level string) {
 			t.Fatalf("%s en 10.10.20.77 (essai %d) : %+v", name, i+1, v)
 		}
 		ipCacheMu.Lock()
-		ipCache["demo/"+strconv.Itoa(v.VMID)] = ipEntry{[]string{"10.10.20.77"}, time.Now()} // vue par le tableau de bord
+		ipCache["demo/"+strconv.Itoa(v.VMID)] = ipEntry{[]string{"10.10.20.77"}, time.Now(), ""} // vue par le tableau de bord
 		ipCacheMu.Unlock()
 		if w := call("POST", "/api/vm/creer", fixed("fixe-double")); w.Code == 200 {
 			t.Fatalf("adresse d'une VM existante acceptée : %s", w.Body.String())

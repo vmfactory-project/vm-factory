@@ -202,6 +202,9 @@ func (c *Client) ApplyNetwork(vmid int) error {
 	return err
 }
 
+// ErrAgentOption : sans cette option, Proxmox ne transmet rien à l'agent invité, même installé.
+var ErrAgentOption = errors.New("l'agent invité n'est pas en place : l'option « Agent QEMU » est désactivée dans Proxmox pour cette VM")
+
 // AgentSettle : durée pendant laquelle on attend qu'un agent pas encore prêt réponde au « ping ».
 var AgentSettle = 3 * time.Minute
 
@@ -232,6 +235,12 @@ func (c *Client) checkAgent(vmid int, info *UpdateInfo) error {
 		return err
 	}
 	if err := c.AgentPing(vmid); err != nil {
+		switch AgentWhy(err) { // cas connus : message clair, sans l'appel brut à Proxmox
+		case AgentOption:
+			return ErrAgentOption
+		case AgentMute:
+			return errors.New("l'agent invité ne répond pas : qemu-guest-agent est absent ou arrêté dans la VM, ou elle démarre encore")
+		}
 		return fmt.Errorf("l'agent invité ne répond pas (VM éteinte, en cours de démarrage, ou qemu-guest-agent absent) : %w", err)
 	}
 	if _, pretty, err := c.AgentOS(vmid); err == nil {
