@@ -1,0 +1,45 @@
+# À chaque envoi sur la branche v2 : contrôles, compilation, puis publication dans la Release « Dernière version d'essai »
+# (toujours la même, remplacée). Un contrôle en échec : rien n'est publié, la version précédente reste en ligne.
+name: Dernière version d'essai
+
+on:
+  push:
+    branches: [v2]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-essai
+  cancel-in-progress: false
+
+env:
+  TAG: derniere-version-essai
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Dépôt public : lu sans action extérieure ni jeton
+      - name: Récupérer le code source
+        run: |
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: Outil des ressources Windows (icône)
+        continue-on-error: true
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64
+
+      - name: Contrôles et tests
+        run: bash tools/verifier.sh
+
+      - name: Compiler les fichiers à télécharger
+        run: bash tools/paquets-essai.sh "$RUNNER_TEMP/sortie"
+
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publier-essai.sh "$RUNNER_TEMP/sortie"

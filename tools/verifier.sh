@@ -106,7 +106,7 @@ fi
 if command -v pwsh >/dev/null; then
   bad=0
   while IFS= read -r -d '' f; do
-    if ! pwsh -NoProfile -Command '$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0],[ref]$null,[ref]$e); if($e){$e|%{"ligne $($_.Extent.StartLineNumber) : $($_.Message)"}; exit 1}' "$f" >"$TMP/err" 2>&1
+    if ! VMF_PS1="$f" pwsh -NoProfile -Command '$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $env:VMF_PS1).Path,[ref]$null,[ref]$e); if($e){$e|%{"ligne $($_.Extent.StartLineNumber) : $($_.Message)"}; exit 1}' >"$TMP/err" 2>&1
     then ko "${f#./}"; show "$TMP/err"; bad=1; fi
   done < <(find . -path ./work -prune -o -path ./server -prune -o -name '*.ps1' -print0)
   [ $bad = 0 ] && ok "scripts PowerShell (.ps1)"

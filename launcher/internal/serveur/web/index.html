@@ -100,6 +100,14 @@
   #upDlg pre { white-space:pre-wrap; margin:6px 0 0; font-size:11.5px; background:#141516; padding:8px; border-radius:6px; max-height:240px; overflow:auto; }
   #upOpts { display:flex; flex-direction:column; gap:8px; margin:0 0 14px; }
   .tutodlg { width:min(760px, calc(100vw - 24px)); }
+  /* Tutoriels (ajouter un modèle, préparer un serveur) : fenêtre large, texte plus grand, lignes pas trop longues */
+  #modelDlg, #tutoDlg { width:min(1560px, calc(100vw - 48px)); padding:28px 36px; }
+  #modelDlg .tuto, #tutoDlg .tuto { font-size:15px; gap:16px; }
+  #modelDlg .small, #tutoDlg .small { font-size:13.5px; }
+  #modelDlg .tutotab, #tutoDlg .tutotab { font-size:14px; } #modelDlg .cmd code, #tutoDlg .cmd code { font-size:13.5px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  #modelDlg .tabs, #tutoDlg .tabs { flex-wrap:wrap; }
+  @media (max-width:700px) { #modelDlg, #tutoDlg { width:calc(100vw - 24px); padding:18px; } }
+  #modelDlg .tutotab td:first-child, #tutoDlg .tutotab td:first-child { width:26%; }
   #pfDlg, #pfDhDlg { width:calc(100vw - 48px); max-width:1800px; padding:28px 36px; }
   #pfDlg .netrow label { min-width:150px; }
   #pfDlg .netrow label:has(.pfMode) { flex:1.3; min-width:210px; }
@@ -330,7 +338,8 @@
       <span><b>Disposition</b> — glissez un bloc par sa poignée <span class="mono">⠿</span> (ou ses flèches) pour le déplacer ; l'œil le masque ; le trait orange entre les deux colonnes règle leur largeur (double-clic : largeur par défaut). Enregistré pour votre compte, pour ce serveur.</span>
       <span class="small mute" id="layoutSaved"></span>
       <button class="btn sm" type="button" id="layoutAll" title="Copie la disposition de ce serveur sur tous vos serveurs">Utiliser pour tous les serveurs</button>
-      <button class="btn sm" type="button" id="layoutUndo" hidden>Annuler</button>
+      <button class="btn sm" type="button" id="layoutUndo" title="Annule la dernière modification (Ctrl + Z)" disabled>Annuler</button>
+      <button class="btn sm" type="button" id="layoutUndoAll" title="Remet la disposition telle qu'elle était en ouvrant ce mode" disabled>Tout annuler</button>
       <div class="srvsel" id="prBox"><button class="srvbtn" id="prBtn" type="button" aria-haspopup="true" aria-expanded="false">Dispositions proposées
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         <div class="srvlist presets" id="prList" hidden></div></div>
@@ -790,8 +799,8 @@
       <button type="button" role="tab" id="tabWin" aria-selected="false" aria-controls="tutoWin">Windows</button>
     </div>
     <ol class="tuto" id="tutoLinux" role="tabpanel" aria-labelledby="tabLinux">
-            <li><b>Sur votre PC</b>, ouvrez un terminal dans le dossier du projet :
-              <div class="cmd"><code>cd ~/Documents/Autres/vmfactory</code><button type="button" class="act">Copier</button></div>
+            <li><b>Sur votre PC</b>, ouvrez un terminal dans le dossier du projet (adaptez le chemin) :
+              <div class="cmd"><code>cd ~/vm-factory</code><button type="button" class="act">Copier</button></div>
               puis copiez le script sur le Proxmox à ajouter (remplacez l'adresse ; à la première connexion, répondez <span class="mono">yes</span>, puis le mot de passe root du Proxmox) :
               <div class="cmd"><code>scp tools/proxmox/preparer-vmfactory.sh root@192.0.2.20:/root/</code><button type="button" class="act">Copier</button></div><div class="small mute" style="margin-top:6px">Sans scp : ouvrez le fichier <span class="mono">tools/proxmox/preparer-vmfactory.sh</span> dans un éditeur, copiez tout, puis dans le Shell du nœud tapez <span class="mono">nano /root/preparer-vmfactory.sh</span>, collez, Ctrl+O, Entrée, Ctrl+X.</div></li>
             <li><b>Dans le Shell du nœud Proxmox</b> (interface web &gt; nœud &gt; Shell), regardez ce que le script ferait. Rien n'est modifié :
@@ -874,7 +883,7 @@ async function start() {
     // Page intégrée au lanceur (version remplacée à la compilation) : elle doit être celle du conteneur
     if (!PAGE_VERSION.startsWith("__") && st.version !== PAGE_VERSION) {
       $("verWarn").textContent = "Versions différentes : lanceur " + PAGE_VERSION + ", conteneur " + st.version +
-        ". Mettez à jour " + (PAGE_VERSION < st.version ? "le lanceur (nouvel exécutable)" : "le conteneur (--mettre-a-jour)") + " : certaines fonctions peuvent ne pas marcher.";
+        ". Mettez à jour " + (PAGE_VERSION.localeCompare(st.version, "fr", { numeric: true }) < 0 ? "le lanceur (nouvel exécutable)" : "le conteneur (--mettre-a-jour)") + " : certaines fonctions peuvent ne pas marcher.";
       $("verWarn").hidden = false;
     } else $("verWarn").hidden = true;
     if (st.premierLancement) { $("fCodeWrap").hidden = !st.codeRequis; $("fCode").required = !!st.codeRequis; return show("first"); }
@@ -2258,14 +2267,16 @@ async function loadLayout() {
   let l = null;
   try { l = (await api("/api/disposition?srv=" + encodeURIComponent(srv))).disposition; } catch (e) { l = null; }
   if (!current || current.id !== srv) return; // serveur changé entre-temps
-  layout = l; $("layoutUndo").hidden = true;
+  layout = l; undoList = []; undoStart = 0; undoButtons(); // les modifications d'un autre serveur ne s'annulent pas ici
   applyLayout(defaultLayout);
   if (layout) applyLayout(layout);
   if (auditData) renderAudit();
   updateBang();
 }
 function saveLayout() {
-  layout = readLayout(); updateBang(); fixBas(); $("layoutUndo").hidden = true;
+  const before = layout;
+  layout = readLayout(); updateBang(); fixBas();
+  if (JSON.stringify(layout) !== JSON.stringify(before || defaultLayout)) keepUndo(before);
   if (!current) return;
   const srv = current.id, lay = layout;
   clearTimeout(saveTimer);
@@ -2314,7 +2325,7 @@ function moveStep(b, dir) {
 function setEditing(on) {
   editing = on;
   (VMF ? VMF.host : document.body).classList.toggle("editing", on);
-  $("layoutBar").hidden = !on; $("layoutSaved").textContent = ""; $("layoutUndo").hidden = true; presetMenu(false);
+  $("layoutBar").hidden = !on; $("layoutSaved").textContent = ""; undoStart = undoList.length; undoButtons(); presetMenu(false);
   $("layoutBtn").setAttribute("aria-pressed", String(on));
   if (on) { decorate(); placeSplit(); }
   else for (const b of ROOT.querySelectorAll("[data-block]")) { b.draggable = false; const bar = b.querySelector(":scope > .blkbar"); if (bar) bar.remove(); }
@@ -2362,11 +2373,25 @@ async function pickPreset(p) {
     delete l.gauche_px; delete l.egales;
     layout = Object.assign(l, { zones: Object.assign({}, l.zones, p.zones), masques: l.masques.filter((m) => !blocks.has(m)) }, p.egales ? { egales: true } : {});
   } else layout = null;
-  if (await putLayout("✓ « " + p.nom + " » appliquée à ce serveur")) {
-    $("layoutUndo").hidden = false;
-    $("layoutUndo").onclick = () => { layout = before; $("layoutUndo").hidden = true; putLayout("✓ disposition précédente remise"); };
-  }
+  keepUndo(before);
+  putLayout("✓ « " + p.nom + " » appliquée à ce serveur");
 }
+// Annuler : états d'avant chaque modification (null : disposition d'origine), pour le serveur affiché
+let undoList = [], undoStart = 0; // undoStart : nombre d'états gardés à l'ouverture du mode disposition
+function undoButtons() { $("layoutUndo").disabled = !undoList.length; $("layoutUndoAll").disabled = undoList.length <= undoStart; }
+function keepUndo(before) { undoList.push(before); undoButtons(); }
+function undoTo(n, done) {
+  if (!current || n < 0 || n >= undoList.length) return;
+  layout = undoList[n]; undoList.length = n; undoStart = Math.min(undoStart, n); undoButtons();
+  putLayout(done);
+}
+$("layoutUndo").addEventListener("click", () => undoTo(undoList.length - 1, "✓ modification annulée"));
+$("layoutUndoAll").addEventListener("click", () => undoTo(undoStart, "✓ disposition d'avant remise"));
+document.addEventListener("keydown", (ev) => {
+  if (!editing || !(ev.ctrlKey || ev.metaKey) || ev.shiftKey || ev.key.toLowerCase() !== "z" || $("layoutBar").offsetParent === null) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test((evTarget(ev) || {}).tagName || "")) return; // saisie : Ctrl + Z du navigateur
+  ev.preventDefault(); $("layoutUndo").click();
+});
 // Affiche « layout » (null : disposition d'origine) et l'enregistre pour ce serveur
 async function putLayout(done) {
   clearTimeout(saveTimer);
