@@ -68,7 +68,7 @@ func (s *Server) majClient(p Proxmox) (*pve.Client, error) {
 	return p.Client, nil
 }
 
-// majVM : une ligne du bloc « Mises à jour des VM ».
+// majVM : état des mises à jour d'une VM.
 type majVM struct {
 	VMID    int             `json:"vmid"`
 	Name    string          `json:"nom"`

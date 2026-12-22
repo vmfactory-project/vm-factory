@@ -29,10 +29,11 @@ type Layout struct {
 	Zones   map[string][]string `json:"zones"`
 	Hidden  []string            `json:"masques"`
 	Left    int                 `json:"gauche_px,omitempty"` // largeur de la colonne de gauche réglée à la main (0 = par défaut)
+	Equal   bool                `json:"egales,omitempty"`    // deux colonnes de même largeur
 }
 
-// Zones connues de la page : jauges, colonnes de « Mes VM », bas de « Mes VM », cases de l'audit.
-var layoutZones = map[string]bool{"jauges": true, "gauche": true, "droite": true, "bas": true, "audit": true}
+// Zones connues de la page : jauges, bandeau du haut, colonnes et bandeau du bas de « Mes VM », cases de l'audit.
+var layoutZones = map[string]bool{"jauges": true, "haut": true, "gauche": true, "droite": true, "bas": true, "audit": true}
 
 var reBlockID = regexp.MustCompile(`^[a-z0-9-]{1,40}$`)
 

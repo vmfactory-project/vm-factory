@@ -59,7 +59,7 @@ func (s *Server) guestAgent(w http.ResponseWriter, r *http.Request, account stri
 			return "option activée : elle sera prise en compte au prochain démarrage de la VM", nil
 		}
 		if !st.Option { // réglage pris en compte seulement après un arrêt complet
-			step("arrêt de la VM (60 s au plus, puis forcé)")
+			step("arrêt de la VM (60 s au plus), rien à faire dans la VM")
 			if err := c.Stop(f.VMID); err != nil {
 				return "", err
 			}

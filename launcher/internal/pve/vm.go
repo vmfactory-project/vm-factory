@@ -246,13 +246,59 @@ func (c *Client) Start(vmid int) error {
 	return c.do(http.MethodPost, c.qemu(vmid)+"/status/start", nil, shortTimeout)
 }
 
-// Stop arrête une VM : arrêt propre (ACPI ou agent invité) pendant 60 s, puis forcé.
+// Stop arrête une VM en une seule demande : arrêt propre (agent invité ou ACPI), puis forcé, 60 s au plus.
+//
+// VM Linux dont l'agent ne répond pas : Proxmox appuie sur le bouton d'alimentation, et certains bureaux (XFCE…) ouvrent
+// alors un menu et attendent un clic. Après 30 s, l'arrêt est donc demandé au noyau (kernelOff) avant d'être forcé.
 func (c *Client) Stop(vmid int) error {
-	if _, err := c.owned(vmid); err != nil {
+	g, err := c.owned(vmid)
+	if err != nil {
 		return err
 	}
-	return c.do(http.MethodPost, c.qemu(vmid)+"/status/shutdown",
-		url.Values{"timeout": {"60"}, "forceStop": {"1"}}, shortTimeout)
+	if c.AgentPing(vmid) == nil || !c.isLinux(vmid) {
+		return c.do(http.MethodPost, c.qemu(vmid)+"/status/shutdown",
+			url.Values{"timeout": {"60"}, "forceStop": {"1"}}, shortTimeout)
+	}
+	err = c.do(http.MethodPost, c.qemu(vmid)+"/status/shutdown", url.Values{"timeout": {"30"}}, shortTimeout)
+	var apiErr *APIError
+	if err == nil || errors.As(err, &apiErr) { // arrêtée, ou demande refusée par Proxmox
+		return err
+	}
+	if c.kernelOff(vmid, g.Status) {
+		return nil
+	}
+	return c.do(http.MethodPost, c.qemu(vmid)+"/status/stop", nil, shortTimeout)
+}
+
+// kernelOff demande au noyau Linux d'écrire les données sur le disque, de passer les disques en lecture seule puis
+// d'éteindre (touches « SysRq » s, u, o, envoyées au clavier de la VM). Aucun bureau ne peut les retenir. Selon le
+// système, tout ou partie est accepté (AlmaLinux : l'écriture seulement). Vrai si la VM s'est éteinte.
+func (c *Client) kernelOff(vmid int, status string) bool {
+	for _, k := range []string{"s", "u", "o"} {
+		if c.liveStatus(vmid, status) == "stopped" {
+			return true
+		}
+		if _, err := c.call(http.MethodPut, c.qemu(vmid)+"/sendkey", url.Values{"key": {"alt-sysrq-" + k}}); err != nil {
+			return false // droit VM.Console absent, par exemple
+		}
+		time.Sleep(2 * c.Wait)
+	}
+	for i := 0; i < 8; i++ {
+		if c.liveStatus(vmid, status) == "stopped" {
+			return true
+		}
+		time.Sleep(c.Wait)
+	}
+	return false
+}
+
+// isLinux : type de système déclaré dans Proxmox (l24, l26). Illisible : non, l'arrêt habituel est utilisé.
+func (c *Client) isLinux(vmid int) bool {
+	data, err := c.call(http.MethodGet, c.qemu(vmid)+"/config", nil)
+	var cfg struct {
+		OS string `json:"ostype"`
+	}
+	return err == nil && json.Unmarshal(data, &cfg) == nil && strings.HasPrefix(cfg.OS, "l2")
 }
 
 // liveStatus : état en direct d'une VM (status/current) ; en cas d'échec, l'état connu par ailleurs.

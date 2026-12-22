@@ -191,6 +191,8 @@ func (f *Fake) guard(w http.ResponseWriter, r *http.Request, p string, parts []s
 			need = "VM.Clone"
 		case strings.HasPrefix(what, "status/") && r.Method == http.MethodPost:
 			need = "VM.PowerMgmt"
+		case what == "sendkey":
+			need = "VM.Console"
 		case what == "agent/exec" || what == "agent/exec-status":
 			need = "VM.GuestAgent.Unrestricted"
 		case what == "agent/file-write" && !f.can(f.caller(r), "VM.GuestAgent.Unrestricted", vmid):

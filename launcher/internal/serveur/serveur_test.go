@@ -1104,11 +1104,11 @@ func TestLayout(t *testing.T) {
 		t.Fatalf("serveur inconnu : %d", w.Code)
 	}
 	// Enregistrée pour un serveur : l'autre garde la sienne
-	good := `{"srv":"srv-a","disposition":{"version":1,"zones":{"gauche":["vms","creer"],"droite":["taches"],"bas":["maj","modeles"],"jauges":["mem","cpu","sto","nbvm"],"audit":["a-version"]},"masques":["taches","a-pare-feu"]}}`
+	good := `{"srv":"srv-a","disposition":{"version":1,"egales":true,"zones":{"haut":["autres"],"gauche":["vms","creer"],"droite":["taches"],"bas":["maj","modeles"],"jauges":["mem","cpu","sto","nbvm"],"audit":["a-version"]},"masques":["taches","a-pare-feu"]}}`
 	if w := req("POST", "/api/disposition", good); w.Code != 200 {
 		t.Fatalf("enregistrement : %d %s", w.Code, w.Body.String())
 	}
-	if b := get("srv-a"); !strings.Contains(b, `"gauche":["vms","creer"]`) || !strings.Contains(b, `"masques":["taches","a-pare-feu"]`) {
+	if b := get("srv-a"); !strings.Contains(b, `"gauche":["vms","creer"]`) || !strings.Contains(b, `"haut":["autres"]`) || !strings.Contains(b, `"egales":true`) || !strings.Contains(b, `"masques":["taches","a-pare-feu"]`) {
 		t.Fatalf("relecture : %s", b)
 	}
 	if b := get("srv-b"); !strings.Contains(b, `"gauche":["maj"]`) {
@@ -1411,6 +1411,28 @@ func TestOutPoolVMs(t *testing.T) {
 		}
 		req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":`+x.id+`,"adopter":false}`)
 		fake.Remove(atoi(x.id))
+	}
+
+	// Bureau qui ouvre un menu au lieu de s'éteindre : une seule demande suffit, par le noyau (Debian) ou forcée après
+	// écriture des données (AlmaLinux) ; agent présent : arrêt habituel, aucune touche envoyée
+	for _, x := range []struct {
+		vm   fauxpve.VM
+		want string
+	}{{fauxpve.VM{NoAgent: true, Menu: true, SysRq: 438}, "suo"}, {fauxpve.VM{Mute: true, Menu: true, SysRq: 438}, "suo"},
+		{fauxpve.VM{NoAgent: true, Menu: true, SysRq: 16}, "suo stop"}, {fauxpve.VM{Menu: true}, ""}, {fauxpve.VM{NoAgent: true}, ""}} {
+		x.vm.VMID, x.vm.Name, x.vm.Status = 111, "bureau", "running"
+		fake.AddGuest(x.vm)
+		req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":111,"adopter":true}`)
+		c := s.list()[0].Client
+		c.Wait = 5 * time.Millisecond
+		if err := c.Stop(111); err != nil {
+			t.Fatalf("arrêt %+v : %v", x.vm, err)
+		}
+		if st, keys := fake.State(111); st != "stopped" || keys != x.want {
+			t.Fatalf("arrêt %+v : %s %q", x.vm, st, keys)
+		}
+		req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":111,"adopter":false}`)
+		fake.Remove(111)
 	}
 
 	// Suppression activée pour UNE VM adoptée : elle seule devient supprimable ; refusée pour une VM non adoptée ou du pool

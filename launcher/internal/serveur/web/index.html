@@ -61,8 +61,8 @@
   .state { display:inline-flex; align-items:center; gap:6px; }
   /* Liste des VM : chaque ligne se replie (boutons dessous) quand la place manque, sans barre de défilement */
   .vm { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px 0; border-top:1px solid var(--line); font-size:13px; }
-  .vm .c-name { flex:0 0 150px; min-width:0; }
-  .vm .c-state { flex:0 1 320px; min-width:150px; }
+  .vm .c-name { flex:0 0 140px; min-width:0; }
+  .vm .c-state { flex:0 0 max(150px, 18%); }
   .vm .c-ip { flex:1 0 130px; }
   .srvlist .foot { border-top:1px solid var(--line2); margin-top:6px; padding-top:6px; display:flex; flex-direction:column; gap:2px; }
   .srvlist .foot button { color:#F2A65A; }
@@ -92,24 +92,13 @@
   .bkopen { align-self:flex-start; margin:10px 0 4px; }
   .bk select { height:32px; font-size:12.5px; padding:0 8px; }
   /* Mises à jour des VM (2d.4) */
-  .mj { display:grid; grid-template-columns:minmax(150px, 1.2fr) 90px minmax(200px, 2fr) auto; gap:10px 14px; align-items:center; padding:10px 0; border-top:1px solid var(--line); font-size:13px; }
-  .mj .st { color:var(--sub); } .mj .st b { color:var(--ink); font-weight:600; }
-  .mj .st .warn { color:var(--warn); } .mj .st .good { color:#9BE3B0; } .mj .st .bad { color:var(--bad); }
-  .mj .acts { align-items:center; }
-  .mj label.check { font-size:12px; color:var(--sub); display:inline-flex; gap:5px; align-items:center; white-space:nowrap; }
-  .mj details { grid-column:1 / -1; font-size:12px; color:var(--sub); }
-  .mj details pre { white-space:pre-wrap; margin:6px 0 0; font-size:11.5px; background:#141516; padding:8px; border-radius:6px; max-height:220px; overflow:auto; }
-  .mj .job { grid-column:1 / -1; font-size:12.5px; }
-  .mj .job:empty { display:none; }
-  @media (max-width:900px) { .mj { grid-template-columns:1fr auto; } .mj .acts { grid-column:1 / -1; justify-content:flex-start; } }
-  /* bloc « Mises à jour » placé dans une colonne étroite (disposition) : on se règle sur sa largeur, pas sur
-     celle de la fenêtre, pour que les boutons restent visibles */
-  #majCard { container-type:inline-size; }
-  @container (max-width:760px) {
-    .mj { grid-template-columns:1fr auto; }
-    .mj .st { grid-column:1 / -1; }
-    .mj .acts { grid-column:1 / -1; justify-content:flex-start; flex-wrap:wrap; }
-  }
+  /* Mises à jour d'une VM : état sur sa ligne, détail dans une fenêtre */
+  .upst { display:block; margin-top:3px; font-size:12px; color:var(--mute); text-align:left; }
+  .upst.warn { color:var(--warn); } .upst.good { color:#9BE3B0; }
+  #upDlg .st { margin:6px 0 12px; font-size:13.5px; } #upDlg .good { color:#9BE3B0; } #upDlg .warn { color:var(--warn); }
+  #upDlg details { font-size:12.5px; color:var(--sub); margin-top:12px; }
+  #upDlg pre { white-space:pre-wrap; margin:6px 0 0; font-size:11.5px; background:#141516; padding:8px; border-radius:6px; max-height:240px; overflow:auto; }
+  #upOpts { display:flex; flex-direction:column; gap:8px; margin:0 0 14px; }
   .tutodlg { width:min(760px, calc(100vw - 24px)); }
   #pfDlg, #pfDhDlg { width:calc(100vw - 48px); max-width:1800px; padding:28px 36px; }
   #pfDlg .netrow label { min-width:150px; }
@@ -142,14 +131,25 @@
   .zone-bas { display:flex; flex-direction:column; gap:20px; margin-top:20px; }
   .zone-bas.vide { margin-top:0; }  /* aucun bloc visible en bas : pas d'espace vide sous les colonnes */
   .editing .zone-bas.vide { margin-top:20px; min-height:60px; }
+  .zone-haut { display:flex; flex-direction:column; gap:20px; margin-bottom:20px; }
+  .zone-haut.vide { margin-bottom:0; }
+  .editing .zone-haut.vide { margin-bottom:20px; min-height:60px; }
+  .layout.vide { display:none; } .editing .layout.vide { display:grid; } /* tout est dans les bandeaux */
+  .editing .zone-haut.vide::before, .editing .zone-bas.vide::before { content:attr(data-aide); margin:auto; color:var(--sub); font-size:12.5px; }
+  /* Dispositions proposées : menu avec une image de chacune */
+  .layoutbar .srvsel { margin-left:0; } .layoutbar .srvbtn { height:34px; font-size:13px; }
+  .presets { left:auto; right:0; top:40px; z-index:20; width:min(600px, calc(100vw - 60px)); }
+  .presets:not([hidden]) { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:6px; }
+  .presets button { flex-direction:column; align-items:stretch; gap:6px; border:1px solid transparent; }
+  .presets button.sel { border-color:var(--acc); }
+  .presets svg { width:100%; height:auto; display:block; border-radius:6px; background:var(--bg); }
   .blk-hidden { display:none !important; }
   .layoutbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; background:var(--card); border:1px solid var(--acc); border-radius:10px; padding:10px 14px; margin:0 0 16px; font-size:13px; }
   .layoutbar > span:first-child { flex:1; min-width:240px; }
   .editing [data-block] { position:relative; outline:1px dashed #5A5F66; outline-offset:2px; }
   .editing .blk-hidden { display:block !important; opacity:.35; }
   .editing [data-zone] { min-height:60px; border-radius:10px; }
-  .editing [data-zone="gauche"], .editing [data-zone="droite"], .editing [data-zone="bas"] { outline:1px dashed #3A3E43; outline-offset:6px; }
-  .editing #majCard[hidden] { display:block; }
+  .editing [data-zone="gauche"], .editing [data-zone="droite"], .editing [data-zone="bas"], .editing [data-zone="haut"] { outline:1px dashed #3A3E43; outline-offset:6px; }
   .blkbar { position:absolute; top:-13px; right:12px; z-index:5; display:flex; gap:4px; background:#1B1C1E; border:1px solid #3A3E43; border-radius:8px; padding:3px; }
   .blkbar button { height:26px; min-width:26px; padding:0 6px; border:0; border-radius:6px; background:transparent; color:var(--ink); font-size:13px; cursor:pointer; }
   .blkbar button:hover { background:#2A2D31; }
@@ -330,10 +330,14 @@
       <span><b>Disposition</b> — glissez un bloc par sa poignée <span class="mono">⠿</span> (ou ses flèches) pour le déplacer ; l'œil le masque ; le trait orange entre les deux colonnes règle leur largeur (double-clic : largeur par défaut). Enregistré pour votre compte, pour ce serveur.</span>
       <span class="small mute" id="layoutSaved"></span>
       <button class="btn sm" type="button" id="layoutAll" title="Copie la disposition de ce serveur sur tous vos serveurs">Utiliser pour tous les serveurs</button>
-      <button class="btn sm" type="button" id="layoutReset">Disposition par défaut</button>
+      <button class="btn sm" type="button" id="layoutUndo" hidden>Annuler</button>
+      <div class="srvsel" id="prBox"><button class="srvbtn" id="prBtn" type="button" aria-haspopup="true" aria-expanded="false">Dispositions proposées
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <div class="srvlist presets" id="prList" hidden></div></div>
       <button class="btn sm main" type="button" id="layoutDone">Terminer</button>
     </div>
     <div id="createView">
+    <div class="col zone-haut vide" data-zone="haut" data-aide="Bandeau du haut : déposez un bloc ici"></div>
     <div class="layout">
       <div class="col" data-zone="gauche">
       <section class="card" data-block="creer">
@@ -387,7 +391,7 @@
         <div id="pfBody"></div>
       </section>
       <section class="card vms" data-block="vms">
-        <div class="head"><h2>Mes VM</h2><span class="small mute" id="poolInfo"></span></div>
+        <div class="head"><h2>Mes VM</h2><span class="small mute" id="poolInfo"></span><button class="btn sm" type="button" id="majAll" title="Cherche les mises à jour de toutes les VM allumées" hidden>Vérifier les mises à jour</button></div>
         <div id="alerts" style="display:flex; flex-direction:column; gap:8px"></div>
         <div class="vm hd" id="vmHead" aria-hidden="true"><span class="c-name">VM</span><span class="c-state">État</span><span class="c-ip">Adresse</span></div>
         <div id="vmList" role="list"></div>
@@ -405,20 +409,10 @@
         <div class="outbox othlist"><div id="othList" role="list"></div></div>
         <p class="small mute" id="othWhy" style="margin:8px 0 0" hidden></p>
       </section>
-      <!-- Mises à jour des VM du pool (2d.4) -->
-      <section class="card" id="majCard" data-block="maj" hidden>
-        <div class="head"><h2>Mises à jour des VM</h2>
-          <div class="acts"><button class="btn sm" type="button" id="majAll" hidden>Vérifier les VM allumées</button></div></div>
-        <div id="majErr" class="err" hidden style="margin:8px 0"></div>
-        <div id="majList"></div>
-        <p class="small mute" id="majNote" hidden style="margin:10px 0 0">Seules les VM Linux (Debian, Ubuntu, Linux Mint, AlmaLinux) dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas.
-          Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés <span class="mono">vmf-avant-maj-…</span>
-          restent dans Proxmox (VM &gt; Instantanés) : supprimez-les quand la mise à jour vous convient.</p>
-      </section>
       <section class="card" data-block="taches"><div class="head"><h2>Dernières tâches</h2><span class="small mute">historique de Proxmox</span></div><div id="taches"></div></section>
       </div>
     </div>
-      <div class="col zone-bas" data-zone="bas">
+      <div class="col zone-bas" data-zone="bas" data-aide="Bandeau du bas : déposez un bloc ici">
       </div>
     </div>
     <section id="auditView" hidden>
@@ -493,10 +487,15 @@
   </dialog>
 
   <!-- Droits du jeton (2d.9) -->
-  <dialog id="mjDlg" aria-labelledby="mjTitle">
-    <h2 id="mjTitle"></h2>
-    <div id="mjBody" class="small"></div>
-    <div class="row" style="margin-top:16px; justify-content:flex-end; gap:8px"><button class="btn" type="button" id="mjCancel">Annuler</button><button class="btn" type="button" id="mjCheck">Vérifier d'abord</button><button class="btn main" type="button" id="mjGo">Mettre à jour</button></div>
+  <dialog id="upDlg" class="tutodlg" aria-labelledby="upTitle">
+    <div class="row"><h2 id="upTitle" style="flex:1"></h2><button class="btn" type="button" id="upClose">Fermer</button></div>
+    <div id="upState"></div>
+    <div id="upOpts">
+      <label class="check" id="upPowerL"><input type="checkbox" id="upPower"><span>Allumer la VM le temps de l'opération, puis la rééteindre</span></label>
+      <label class="check"><input type="checkbox" id="upSnap" checked><span>Prendre un instantané juste avant la mise à jour, pour pouvoir revenir en arrière<br><span class="small mute">Il reste dans les instantanés de la VM : supprimez-le quand la mise à jour vous convient.</span></span></label></div>
+    <div class="row" style="justify-content:flex-end; gap:8px; flex-wrap:wrap"><span id="upJob" class="small" role="status" style="flex:1; min-width:200px"></span>
+      <button class="btn" type="button" id="upReboot">Redémarrer la VM</button><button class="btn" type="button" id="upCheck">Vérifier</button><button class="btn main" type="button" id="upGo">Mettre à jour</button></div>
+    <div id="upMore"></div>
   </dialog>
   <!-- Cartes réseau d'un nouveau pfSense (WAN + LAN), ouvertes depuis « Créer une VM » -->
   <dialog id="pfDlg" aria-labelledby="pfDlgTitle" class="tutodlg">
@@ -857,7 +856,7 @@ async function api(path, body) {
 const gib = (b) => (b / 1073741824).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Go";
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const ago = (t) => { const s = Math.max(0, Date.now() / 1000 - t); if (s < 90) return "à l'instant"; if (s < 5400) return "il y a " + Math.round(s / 60) + " min"; if (s < 129600) return "il y a " + Math.round(s / 3600) + " h"; return "il y a " + Math.round(s / 86400) + " j"; };
-const taskNames = { qmclone: "Clonage", qmstart: "Démarrage", qmstop: "Arrêt forcé", qmshutdown: "Arrêt", qmdestroy: "Suppression", qmcreate: "Création", qmconfig: "Réglages", imgdel: "Suppression de fichier", imgcopy: "Envoi de fichier", download: "Téléchargement", vncproxy: "Console", qmtemplate: "Modèle" };
+const taskNames = { qmclone: "Clonage", qmstart: "Démarrage", qmstop: "Arrêt forcé", qmshutdown: "Arrêt", qmdestroy: "Suppression", qmcreate: "Création", qmconfig: "Réglages", imgdel: "Suppression de fichier", imgcopy: "Envoi de fichier", download: "Téléchargement", vncproxy: "Console", qmtemplate: "Modèle", qmreboot: "Redémarrage", qmsnapshot: "Instantané", qmrollback: "Retour à un instantané", qmdelsnapshot: "Suppression d'un instantané", vzdump: "Sauvegarde" };
 const actionNames = { creer: "Création de", demarrer: "Démarrage de", arreter: "Arrêt de", supprimer: "Suppression de" };
 
 let servers = [], current = null, timer = null, last = null, armed = { vmid: 0, until: 0 };
@@ -1046,7 +1045,7 @@ function pick(id) {
   current = servers.find((s) => s.id === id);
   last = null; removeArmed = 0;
   remember.set(id);
-  loadDomain(); auditData = null; majData = null; majKey = ""; $("majList").replaceChildren(); $("majCard").hidden = true; $("aGrid").replaceChildren(); if (mode === "audit") loadAudit(false);
+  loadDomain(); auditData = null; majData = null; majKey = ""; $("majAll").hidden = true; if ($("upDlg").open) $("upDlg").close(); $("aGrid").replaceChildren(); if (mode === "audit") loadAudit(false);
   $("srvName").textContent = current.nom;
   renderServerList();
   setReachable(current.joignable, current.version);
@@ -1214,7 +1213,7 @@ async function agRead(first) {
   $("agGo").textContent = st.option ? "Vérifier de nouveau" : st.allumee ? "C'est installé : activer et redémarrer la VM" : "Activer l'option";
   $("agGo").dataset.mode = st.option ? "lire" : "activer";
   $("agWhy").textContent = st.option ? "L'option est déjà activée : une fois l'agent installé et démarré, il doit répondre aussitôt."
-    : "VM Factory active l'option dans Proxmox" + (st.allumee ? ", arrête la VM (arrêt propre, forcé au bout de 60 secondes), puis la rallume. Enregistrez d'abord votre travail dans la VM." : ". Elle sera prise en compte au prochain démarrage.");
+    : "VM Factory active l'option dans Proxmox" + (st.allumee ? ", arrête la VM (arrêt propre, forcé au bout de 60 secondes), puis la rallume. Enregistrez d'abord votre travail dans la VM. Ensuite, rien à y faire, même si un menu d'arrêt s'y ouvre." : ". Elle sera prise en compte au prochain démarrage.");
   $("agGo").disabled = !!job || (!st.option && (!!R.lecture_seule || !R.marche));
   agTimer = setTimeout(agRead, 4000);
 }
@@ -1305,7 +1304,7 @@ function renderVMs(d) {
     const cons = el("a", { class: "act", href: consoleURL(d, v), target: "_blank", rel: "noopener noreferrer", title: "Console dans l'interface de Proxmox (connexion Proxmox demandée)" }, "Console");
     box.append(el("div", { class: "vm", role: "listitem" },
       nameCell(v.nom, String(v.vmid), v.hors_pool ? el("div", {}, el("span", { class: "tagpool out" }, "hors pool" + (v.pool ? " · " + v.pool : "")), ...(v.suppression ? [relockBtn(v)] : [])) : null),
-      el("div", { class: "c-state" }, stateCell(on ? "Allumée" : "Éteinte", on ? "on" : "", job)),
+      el("div", { class: "c-state" }, stateCell(on ? "Allumée" : "Éteinte", on ? "on" : "", job), ...(job ? [] : majLink(v))),
       el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : v.agent && !job ? agentLink(v) : (on && !job ? "en attente…" : "—")),
       el("div", { class: "acts" }, ...(v.adoptee ? [adoptBtn(v, false)] : []), snapBtn(v), cons, power, del)));
   }
@@ -1949,19 +1948,37 @@ function renderAudit() {
   renderBackupJobs(a.travaux);
 }
 
-// --- Mises à jour des VM du pool (2d.4) ---
-let majData = null, majKey = "";
-const majActs = ["verifier", "mettre-a-jour", "redemarrer"];
+// --- Mises à jour des VM (2d.4) : état sur la ligne de chaque VM, détail et actions dans une fenêtre ---
+let majData = null, majKey = "", upVM = 0;
+const majActs = ["verifier", "mettre-a-jour", "redemarrer"], majRunning = new Set();
+const majOf = (vmid) => majData && majData.configure ? majData.vms.find((v) => v.vmid === vmid) : null;
 async function loadMaj() {
   if (!current) return;
   const srv = current.id;
-  try { const d = await api("/api/maj?srv=" + encodeURIComponent(srv)); if (current && current.id === srv) { majData = d; renderMaj(); } }
-  catch (e) { $("majCard").hidden = false; fixBas(); $("majErr").hidden = false; $("majErr").textContent = e.message; }
+  try {
+    const d = await api("/api/maj?srv=" + encodeURIComponent(srv));
+    if (!current || current.id !== srv) return;
+    majData = d; $("majAll").hidden = !d.configure || !d.vms.length;
+    if (last) renderVMs(last);
+    if ($("upDlg").open) renderUp();
+  } catch (e) { notice = { text: "Mises à jour : " + e.message, until: Date.now() + 15000 }; if (last) renderAlerts(last.travaux); }
+}
+// Ligne d'une VM : état court, qui ouvre la fenêtre. Rien pour pfSense, une VM en création ou sans agent invité.
+function majLink(v) {
+  const m = majOf(v.vmid);
+  if (!m || v.agent) return [];
+  const i = m.info, n = i ? (i.paquets || []).length : 0;
+  const [text, cls] = !i ? ["mises à jour non vérifiées", ""] : i.sans_apt ? ["mises à jour non prises en charge", ""]
+    : i.redemarrer ? ["redémarrage nécessaire", "warn"] : n ? [n + (n > 1 ? " mises" : " mise") + " à jour", "warn"]
+    : i.avertissement ? ["mises à jour non vérifiables", "warn"] : ["à jour", "good"];
+  const b = el("button", { type: "button", class: "linkbtn upst " + cls, title: "Vérifier ou mettre à jour cette VM" }, text);
+  b.addEventListener("click", () => { upVM = v.vmid; $("upSnap").checked = true; $("upPower").checked = false; $("upJob").textContent = ""; renderUp(); $("upDlg").showModal(); });
+  return [b];
 }
 function majStatus(v) {
   const i = v.info, st = el("div", { class: "st" });
-  if (!i) { st.append(v.etat === "running" ? "jamais vérifiée" : "jamais vérifiée (éteinte)"); return st; }
-  if (i.sans_apt) { st.append(el("span", { class: "warn" }, "ni apt ni dnf : non prise en charge")); return st; }
+  if (!i) { st.append("Cette VM n'a pas encore été vérifiée : la liste de ses mises à jour est inconnue."); return st; }
+  if (i.sans_apt) { st.append(el("span", { class: "warn" }, "Ni apt ni dnf dans cette VM : VM Factory ne peut pas la mettre à jour.")); return st; }
   const n = (i.paquets || []).length;
   st.append(n ? el("b", {}, n + " mise" + (n > 1 ? "s" : "") + " à jour en attente")
     : i.avertissement ? el("span", { class: "warn" }, "non vérifiable") : el("span", { class: "good" }, "à jour"));
@@ -1970,96 +1987,65 @@ function majStatus(v) {
   if (i.avertissement) st.append(el("div", { class: "small warn" }, i.avertissement));
   return st;
 }
-function renderMaj() {
-  const d = majData; if (!d) return;
-  $("majCard").hidden = false; fixBas(); $("majErr").hidden = true;
-  $("majAll").hidden = !d.configure; $("majNote").hidden = false;
-  lock($("majCard"), !d.configure, NEED_VMS);
-  const list = $("majList"); list.replaceChildren();
-  if (!d.configure) { list.append(el("p", { class: "small mute" }, "Indisponible avec les droits actuels du jeton.")); return; }
-  if (!d.vms.length) { list.append(el("p", { class: "small mute" }, "Aucune VM dans le pool.")); return; }
-  for (const v of d.vms) {
-    const on = v.etat === "running";
-    const row = el("div", { class: "mj", "data-vmid": String(v.vmid) });
-    row.append(el("div", {}, el("span", { class: "mono mute" }, v.vmid + " "), el("b", {}, v.nom)));
-    row.append(el("div", { class: "small" }, el("span", { class: "dot " + (on ? "on" : "off") }), on ? " allumée" : " éteinte"));
-    row.append(majStatus(v));
-    const acts = el("div", { class: "acts" });
-    const check = el("button", { type: "button", class: "act" }, "Vérifier");
-    const snap = el("input", { type: "checkbox" }); snap.checked = true;
-    const power = el("input", { type: "checkbox" });
-    check.disabled = !on; if (!on) check.title = "Cochez « l'allumer » pour vérifier une VM éteinte";
-    check.addEventListener("click", () => majAction(v.vmid, "verifier", { allumer: !on && power.checked }, row));
-    const go = el("button", { type: "button", class: "act" }, "Mettre à jour");
-    if (v.info && v.info.sans_apt) { go.disabled = true; check.disabled = true; }
-    go.addEventListener("click", () => askUpgrade(v, snap.checked, !on && power.checked, row));
-    acts.append(check, el("label", { class: "check", title: "Instantané de la VM juste avant la mise à jour, pour revenir en arrière" }, snap, "instantané"));
-    if (!on) acts.append(el("label", { class: "check", title: "Démarre la VM le temps de la vérification ou de la mise à jour, puis la rééteint" }, power, "l'allumer"));
-    acts.append(go);
-    if (on && v.info && v.info.redemarrer) {
-      const rb = el("button", { type: "button", class: "act" }, "Redémarrer");
-      rb.addEventListener("click", () => majAction(v.vmid, "redemarrer"));
-      acts.append(rb);
-    }
-    if (!on) { go.disabled = true; power.addEventListener("change", () => { go.disabled = check.disabled = !power.checked || !!(v.info && v.info.sans_apt); }); }
-    row.append(acts);
-    if (v.info && (v.info.paquets || []).length) row.append(el("details", {}, el("summary", {}, "Paquets en attente"), el("pre", {}, v.info.paquets.join("\n"))));
-    if (v.info && v.info.journal) row.append(el("details", {}, el("summary", {}, "Journal de la dernière mise à jour"), el("pre", {}, v.info.journal)));
-    row.append(el("div", { class: "job", "data-vmid": String(v.vmid) }));
-    list.append(row);
+function renderUp() {
+  const v = majOf(upVM);
+  if (!v) { $("upDlg").close(); return; } // VM supprimée ou droit retiré entre-temps
+  const i = v.info || {}, on = v.etat === "running";
+  $("upTitle").textContent = "Mises à jour de « " + v.nom + " »";
+  $("upState").replaceChildren(majStatus(v));
+  $("upPowerL").hidden = on; $("upOpts").hidden = !!i.sans_apt;
+  $("upReboot").hidden = !(on && i.redemarrer);
+  $("upMore").replaceChildren(
+    ...((i.paquets || []).length ? [el("details", { open: "" }, el("summary", {}, "Paquets en attente"), el("pre", {}, i.paquets.join("\n")))] : []),
+    ...(i.journal ? [el("details", {}, el("summary", {}, "Journal de la dernière mise à jour"), el("pre", {}, i.journal))] : []));
+  upButtons();
+}
+// Boutons grisés pendant une opération, sur une VM éteinte qu'on n'allume pas, ou sur un système non pris en charge
+function upButtons() {
+  const v = majOf(upVM); if (!v) return;
+  const j = ((last && last.travaux) || []).find((x) => x.vmid === upVM && x.etat === "en_cours");
+  const off = !!j || majRunning.has(upVM), no = off || !!(v.info && v.info.sans_apt) || (v.etat !== "running" && !$("upPower").checked);
+  $("upCheck").disabled = $("upGo").disabled = no; $("upReboot").disabled = off;
+}
+$("upPower").addEventListener("change", upButtons);
+$("upClose").addEventListener("click", () => $("upDlg").close());
+$("upCheck").addEventListener("click", () => majAction(upVM, "verifier", { allumer: !$("upPowerL").hidden && $("upPower").checked }));
+$("upGo").addEventListener("click", () => majAction(upVM, "mettre-a-jour", { instantane: $("upSnap").checked, allumer: !$("upPowerL").hidden && $("upPower").checked }));
+$("upReboot").addEventListener("click", () => majAction(upVM, "redemarrer"));
+// Bouton grisé dès le clic : un second clic avant le lancement ne relance rien.
+async function majAction(vmid, action, extra) {
+  majRunning.add(vmid); upButtons();
+  try { await api("/api/maj/action", Object.assign({ srv: current.id, vmid, action }, extra || {})); await refresh(); }
+  catch (e) {
+    majRunning.delete(vmid); upButtons();
+    if ($("upDlg").open) { $("upJob").textContent = e.message; $("upJob").style.color = "var(--bad)"; }
+    else { notice = { text: e.message, until: Date.now() + 15000 }; if (last) renderAlerts(last.travaux); }
   }
-  renderMajJobs(majData.travaux || []);
 }
-// Boutons de la ligne grisés dès le clic : un second clic avant le lancement ne relance rien.
-async function majAction(vmid, action, extra, row) {
-  const vm = last && last.vms.find((v) => v.vmid === vmid);
-  if (action !== "redemarrer" && vm && vm.agent) return openAgent(vm); // sans agent, ni vérification ni mise à jour
-  $("majErr").hidden = true;
-  const btns = row ? [...row.querySelectorAll("button")].filter((b) => !b.disabled) : [];
-  for (const b of btns) b.disabled = true;
-  try { await api("/api/maj/action", Object.assign({ srv: current.id, vmid, action }, extra || {})); majRunning.add(vmid); refresh(); }
-  catch (e) { for (const b of btns) b.disabled = false; $("majErr").hidden = false; $("majErr").textContent = e.message; }
-}
-// Avant d'installer : ce qui sera fait (nombre de paquets connus, ou liste inconnue), instantané, allumage.
-function askUpgrade(v, snap, power, row) {
-  const i = v.info, n = i && !i.sans_apt ? (i.paquets || []).length : 0;
-  const known = i && !i.avertissement && v.verifie_le;
-  $("mjTitle").textContent = "Mettre à jour « " + v.nom + " » ?";
-  const lines = [known ? (n ? n + " mise(s) à jour à installer (liste vérifiée le " + v.verifie_le + ")." : "Aucune mise à jour connue (vérifiée le " + v.verifie_le + ") : la liste a peut-être changé depuis.")
-    : "Liste des mises à jour inconnue : cette VM n'a pas été vérifiée, ou ses dépôts étaient injoignables. Vérifiez d'abord pour savoir ce qui sera installé.",
-    snap ? "Un instantané sera pris juste avant, pour pouvoir revenir en arrière." : "Pas d'instantané : impossible de revenir en arrière depuis VM Factory.",
-    ...(power ? ["La VM est éteinte : elle sera allumée le temps de la mise à jour, puis rééteinte."] : [])];
-  const body = [...lines.map((t) => el("p", { style: "margin:6px 0" }, t))];
-  if (known && n) body.push(el("details", {}, el("summary", {}, "Paquets"), el("pre", {}, i.paquets.join("\n"))));
-  $("mjBody").replaceChildren(...body);
-  $("mjCheck").hidden = !!known;
-  $("mjGo").onclick = () => { $("mjDlg").close(); majAction(v.vmid, "mettre-a-jour", { instantane: snap, allumer: power }, row); };
-  $("mjCheck").onclick = () => { $("mjDlg").close(); majAction(v.vmid, "verifier", { allumer: power }, row); };
-  $("mjDlg").showModal();
-}
-$("mjCancel").addEventListener("click", () => $("mjDlg").close());
-// État des opérations sur la ligne de la VM ; quand l'une se termine, la liste est relue (nouvel état connu).
-const majRunning = new Set();
+// Quand une opération se termine, la liste est relue (nouvel état connu) ; la fenêtre ouverte suit celle de sa VM.
 function renderMajJobs(jobs) {
   let ended = false;
-  for (const box of ROOT.querySelectorAll("#majList .job")) {
-    const vmid = Number(box.dataset.vmid);
-    const j = (jobs || []).find((x) => majActs.includes(x.action) && x.vmid === vmid);
-    const row = box.parentElement;
-    for (const b of row.querySelectorAll("button")) if (j && j.etat === "en_cours") b.disabled = true;
-    box.replaceChildren();
-    if (!j) continue;
-    if (j.etat === "en_cours") { majRunning.add(vmid); box.append(el("span", { class: "spin", "aria-hidden": "true" }), " " + stepNames[j.action] + " : " + j.etape); box.style.color = "var(--warn)"; }
-    else {
-      if (majRunning.delete(vmid)) ended = true;
-      box.textContent = (j.etat === "ok" ? "✓ " : "échec : ") + j.message; box.style.color = j.etat === "ok" ? "#9BE3B0" : "var(--bad)";
-    }
+  for (const j of (jobs || []).filter((x) => majActs.includes(x.action))) {
+    if (j.etat === "en_cours") majRunning.add(j.vmid);
+    else if (!jobs.some((x) => x.vmid === j.vmid && x.etat === "en_cours") && majRunning.delete(j.vmid)) ended = true;
+  }
+  if ($("upDlg").open) {
+    const j = (jobs || []).find((x) => majActs.includes(x.action) && x.vmid === upVM), box = $("upJob");
+    if (j && j.etat === "en_cours") { box.replaceChildren(el("span", { class: "spin", "aria-hidden": "true" }), " " + stepNames[j.action] + " : " + j.etape); box.style.color = "var(--warn)"; }
+    else if (j && ended) { box.textContent = (j.etat === "ok" ? "✓ " : "échec : ") + j.message; box.style.color = j.etat === "ok" ? "#9BE3B0" : "var(--bad)"; }
+    upButtons();
   }
   if (ended) loadMaj();
 }
 $("majAll").addEventListener("click", async () => {
   if (!majData) return;
-  for (const v of majData.vms) if (v.etat === "running" && !(v.info && v.info.sans_apt) && !((last && last.vms) || []).some((x) => x.vmid === v.vmid && x.agent)) await majAction(v.vmid, "verifier");
+  $("majAll").disabled = true;
+  try {
+    for (const v of majData.vms) {
+      const x = ((last && last.vms) || []).find((y) => y.vmid === v.vmid);
+      if (v.etat === "running" && !(v.info && v.info.sans_apt) && !(x && x.agent) && !majRunning.has(v.vmid)) await majAction(v.vmid, "verifier");
+    }
+  } finally { $("majAll").disabled = false; }
 });
 
 // Lien direct vers la bonne page de l'interface de Proxmox. Proxmox garde la page affichée dans la fin de
@@ -2199,9 +2185,9 @@ $("mSendCD").addEventListener("click", async () => {
 });
 
 // --- Disposition des blocs (2e) : ordre, zone et blocs masqués, enregistrés pour le compte et pour chaque serveur ---
-// Les blocs de « Mes VM » passent d'une colonne à l'autre ou en bas ; les jauges et les cases de l'audit
+// Les blocs de « Mes VM » passent d'une colonne à l'autre ou dans les bandeaux du haut et du bas ; les jauges et les cases de l'audit
 // changent d'ordre dans leur rangée. Glisser-déposer à la souris, ou flèches ↑ ↓ (clavier, écran tactile).
-const MIXABLE = new Set(["gauche", "droite", "bas"]);
+const MIXABLE = new Set(["haut", "gauche", "droite", "bas"]);
 let layout = null, editing = false, dragged = null, defaultLayout = null, saveTimer = 0, dropAt = null, critIds = [];
 const zoneOf = (b) => b.parentElement && b.parentElement.dataset.zone;
 const blocksIn = (zone) => [...zone.children].filter((c) => c.dataset && c.dataset.block);
@@ -2214,15 +2200,16 @@ function readLayout() {
   if (layout && !ROOT.querySelector("#aGrid [data-block]")) for (const m of layout.masques || []) if (m.startsWith("a-") && !masques.includes(m)) masques.push(m);
   const out = { version: 1, zones, masques };
   if (w) out.gauche_px = w;
+  if (colEq) out.egales = true;
   return out;
 }
 // Largeur de la colonne de gauche réglée en mode disposition (0 = largeur par défaut, 340 à 420 pixels)
-let colW = 0;
+let colW = 0, colEq = false; // colEq : deux colonnes de même largeur
 const colWidth = () => colW;
-function setColWidth(w) {
-  colW = w || 0;
+function setColWidth(w, eq) {
+  colW = w || 0; colEq = !!eq && !colW;
   const lay = ROOT.querySelector(".layout");
-  if (lay) { if (colW) lay.style.setProperty("--colg", colW + "px"); else lay.style.removeProperty("--colg"); }
+  if (lay) { if (colEq) lay.style.setProperty("--colg", "minmax(0, 1fr)"); else if (colW) lay.style.setProperty("--colg", colW + "px"); else lay.style.removeProperty("--colg"); }
   placeSplit();
 }
 // Poignée : glisser pour élargir une colonne (la droite garde au moins 420 pixels) ; double-clic = largeur par défaut
@@ -2255,11 +2242,13 @@ function applyZone(name, lay) {
   for (const b of blocksIn(zone)) if (!ids.includes(b.dataset.block)) zone.append(b);
   for (const b of blocksIn(zone)) b.classList.toggle("blk-hidden", (lay.masques || []).includes(b.dataset.block));
 }
-function applyLayout(lay) { for (const z of ["jauges", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); setColWidth((lay && lay.gauche_px) || 0); fixBas(); }
-// Zone du bas sans bloc visible : sans marge (le bloc des mises à jour est caché tant qu'il n'est pas chargé)
+function applyLayout(lay) { for (const z of ["jauges", "haut", "gauche", "droite", "bas", "audit"]) applyZone(z, lay); setColWidth((lay && lay.gauche_px) || 0, lay && lay.egales); fixBas(); }
+// Bandeau ou colonnes sans bloc visible : ni marge, ni place perdue (certains blocs sont cachés tant qu'ils sont vides)
 function fixBas() {
-  const z = ROOT.querySelector('[data-zone="bas"]');
-  if (z) z.classList.toggle("vide", !blocksIn(z).some((b) => !b.hidden && !b.classList.contains("blk-hidden")));
+  const empty = (name) => !blocksIn(ROOT.querySelector('[data-zone="' + name + '"]')).some((b) => !b.hidden && !b.classList.contains("blk-hidden"));
+  for (const n of ["haut", "bas"]) ROOT.querySelector('[data-zone="' + n + '"]').classList.toggle("vide", empty(n));
+  ROOT.querySelector(".layout").classList.toggle("vide", empty("gauche") && empty("droite"));
+  placeSplit();
 }
 // Disposition du serveur affiché : on repart de la disposition par défaut, puis on applique la sienne.
 async function loadLayout() {
@@ -2269,14 +2258,14 @@ async function loadLayout() {
   let l = null;
   try { l = (await api("/api/disposition?srv=" + encodeURIComponent(srv))).disposition; } catch (e) { l = null; }
   if (!current || current.id !== srv) return; // serveur changé entre-temps
-  layout = l;
+  layout = l; $("layoutUndo").hidden = true;
   applyLayout(defaultLayout);
   if (layout) applyLayout(layout);
   if (auditData) renderAudit();
   updateBang();
 }
 function saveLayout() {
-  layout = readLayout(); updateBang(); fixBas();
+  layout = readLayout(); updateBang(); fixBas(); $("layoutUndo").hidden = true;
   if (!current) return;
   const srv = current.id, lay = layout;
   clearTimeout(saveTimer);
@@ -2311,7 +2300,7 @@ function decorate() {
 // Flèches : bloc précédent / suivant dans sa zone ; au bout d'une colonne de « Mes VM », zone voisine.
 function moveStep(b, dir) {
   const zone = b.parentElement, list = blocksIn(zone), i = list.indexOf(b);
-  const order = ["gauche", "droite", "bas"];
+  const order = ["haut", "gauche", "droite", "bas"];
   if (dir < 0 && i > 0) zone.insertBefore(b, list[i - 1]);
   else if (dir > 0 && i < list.length - 1) zone.insertBefore(list[i + 1], b);
   else if (MIXABLE.has(zone.dataset.zone)) {
@@ -2325,20 +2314,70 @@ function moveStep(b, dir) {
 function setEditing(on) {
   editing = on;
   (VMF ? VMF.host : document.body).classList.toggle("editing", on);
-  $("layoutBar").hidden = !on; $("layoutSaved").textContent = "";
+  $("layoutBar").hidden = !on; $("layoutSaved").textContent = ""; $("layoutUndo").hidden = true; presetMenu(false);
   $("layoutBtn").setAttribute("aria-pressed", String(on));
   if (on) { decorate(); placeSplit(); }
   else for (const b of ROOT.querySelectorAll("[data-block]")) { b.draggable = false; const bar = b.querySelector(":scope > .blkbar"); if (bar) bar.remove(); }
 }
 $("layoutBtn").addEventListener("click", () => setEditing(!editing));
 $("layoutDone").addEventListener("click", () => setEditing(false));
-$("layoutReset").addEventListener("click", async () => {
+// Dispositions proposées : elles rangent les blocs de « Mes VM » et les montrent tous ; les jauges et l'audit gardent
+// leur ordre. « Par défaut » remet toute la page à l'origine.
+const PRESETS = [
+  { nom: "Par défaut", aide: "La disposition d'origine", img: [[4, 22, 36, 34], [4, 60, 36, 12], [44, 22, 72, 40], [44, 66, 72, 20]] },
+  { nom: "Deux colonnes égales", aide: "Les blocs répartis dans deux colonnes de même largeur", egales: true,
+    zones: { haut: [], gauche: ["creer", "modeles", "taches"], droite: ["vms", "pfsense", "autres"], bas: [] },
+    img: [[4, 22, 54, 32], [4, 58, 54, 12], [4, 74, 54, 12], [62, 22, 54, 40], [62, 66, 54, 20]] },
+  { nom: "Tout en haut", aide: "Tous les blocs dans le bandeau du haut, sur toute la largeur",
+    zones: { haut: ["creer", "vms", "pfsense", "autres", "modeles", "taches"], gauche: [], droite: [], bas: [] },
+    img: [[4, 22, 112, 20], [4, 46, 112, 16], [4, 66, 112, 9], [4, 79, 112, 7]] },
+];
+const presetImg = (p) => { // jauges en gris, blocs en orange
+  const r = (x, y, w, h, c) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + c + '"/>';
+  const t = document.createElement("template");
+  t.innerHTML = '<svg viewBox="0 0 120 90" aria-hidden="true">' + [4, 33, 62, 91].map((x) => r(x, 5, 25, 11, "#3A3E43")).join("") +
+    p.img.map((q, i) => r(...q, i ? "#8A5423" : "#E57000")).join("") + "</svg>";
+  return t.content.firstChild;
+};
+// Disposition actuelle identique à l'une des propositions : elle est encadrée dans le menu
+const layoutKey = (l) => JSON.stringify([["haut", "gauche", "droite", "bas"].map((z) => (l.zones || {})[z] || []), !!l.egales, l.gauche_px || 0]);
+function presetMenu(open) {
+  $("prList").hidden = !open; $("prBtn").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  const now = readLayout(), blocks = new Set([].concat(...[...MIXABLE].map((z) => now.zones[z])));
+  const all = !now.masques.some((m) => blocks.has(m));
+  $("prList").replaceChildren(...PRESETS.filter((p) => !p.zones || !$("createView").hidden).map((p) => {
+    const sel = all && layoutKey(now) === layoutKey(p.zones ? p : defaultLayout);
+    const b = el("button", { type: "button", class: sel ? "sel" : "", "aria-pressed": String(sel) }, presetImg(p), el("b", {}, p.nom), el("span", { class: "small mute" }, p.aide));
+    b.addEventListener("click", () => pickPreset(p));
+    return b;
+  }));
+}
+async function pickPreset(p) {
+  presetMenu(false); $("prBtn").focus();
   if (!current) return;
-  layout = null; applyLayout(defaultLayout); updateBang();
-  if (auditData) renderAudit(); // cases de l'audit : ordre d'origine (celui du rapport)
-  try { await api("/api/disposition", { srv: current.id, disposition: null }); $("layoutSaved").textContent = "✓ disposition par défaut pour ce serveur"; }
-  catch (e) { $("layoutSaved").textContent = "non enregistré : " + e.message; }
-});
+  const before = layout;
+  if (p.zones) {
+    const l = readLayout(), blocks = new Set([].concat(...Object.values(p.zones)));
+    delete l.gauche_px; delete l.egales;
+    layout = Object.assign(l, { zones: Object.assign({}, l.zones, p.zones), masques: l.masques.filter((m) => !blocks.has(m)) }, p.egales ? { egales: true } : {});
+  } else layout = null;
+  if (await putLayout("✓ « " + p.nom + " » appliquée à ce serveur")) {
+    $("layoutUndo").hidden = false;
+    $("layoutUndo").onclick = () => { layout = before; $("layoutUndo").hidden = true; putLayout("✓ disposition précédente remise"); };
+  }
+}
+// Affiche « layout » (null : disposition d'origine) et l'enregistre pour ce serveur
+async function putLayout(done) {
+  clearTimeout(saveTimer);
+  applyLayout(defaultLayout); if (layout) applyLayout(layout);
+  updateBang(); if (auditData) renderAudit(); // cases de l'audit : ordre d'origine (celui du rapport)
+  try { await api("/api/disposition", { srv: current.id, disposition: layout }); $("layoutSaved").textContent = done; return true; }
+  catch (e) { $("layoutSaved").textContent = "non enregistré : " + e.message; return false; }
+}
+$("prBtn").addEventListener("click", () => presetMenu($("prList").hidden));
+document.addEventListener("click", (ev) => { if (!$("prBox").contains(evTarget(ev))) presetMenu(false); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("prList").hidden) { presetMenu(false); $("prBtn").focus(); } });
 $("layoutAll").addEventListener("click", async () => {
   if (!current) return;
   layout = readLayout(); clearTimeout(saveTimer);

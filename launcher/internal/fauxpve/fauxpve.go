@@ -32,6 +32,9 @@ type VM struct {
 	Uptime   int64  `json:"uptime,omitempty"`
 	NoAgent  bool   `json:"-"` // option « Agent QEMU » désactivée (activée par PUT config, prise en compte au démarrage)
 	Mute     bool   `json:"-"` // option activée, mais qemu-guest-agent absent de la VM
+	Menu     bool   `json:"-"` // sans agent, le bouton d'alimentation ouvre un menu au lieu d'éteindre (bureau XFCE)
+	SysRq    int    `json:"-"` // touches SysRq acceptées par le noyau (kernel.sysrq : 438 Debian, 16 AlmaLinux)
+	Keys     string `json:"-"` // touches reçues (sendkey), et « stop » pour un arrêt forcé
 	booted   time.Time
 	cdrom    string
 	changed  time.Time // dernier changement d'état, et état d'avant (retard de /cluster/resources)
@@ -290,7 +293,11 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, out)
 	case len(parts) == 5 && parts[2] == "tasks" && parts[4] == "status":
-		reply(w, map[string]string{"status": "stopped", "exitstatus": "OK"}) // tâches instantanées
+		st := "OK" // tâches instantanées
+		if strings.Contains(parts[3], "qmshutdown-refus") {
+			st = "VM quit/powerdown failed - got timeout"
+		}
+		reply(w, map[string]string{"status": "stopped", "exitstatus": st})
 	case p == "/nodes/pve/storage/local/upload" && r.Method == http.MethodPost:
 		name := ""
 		if r.MultipartForm != nil && len(r.MultipartForm.File["filename"]) > 0 {
@@ -352,7 +359,7 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		}
 		reply(w, nil)
 	case what == "config" && r.Method == http.MethodGet:
-		out := map[string]string{"name": v.Name}
+		out := map[string]string{"name": v.Name, "ostype": "l26"}
 		for k, x := range v.conf {
 			out[k] = x
 		}
@@ -388,7 +395,19 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		}
 		v.booted, v.rebooted = now, true
 		reply(w, f.addTask("qmreboot", id))
+	case what == "status/shutdown" && v.Menu && (v.NoAgent || v.Mute) && r.PostForm.Get("forceStop") != "1":
+		reply(w, f.addTask("qmshutdown-refus", id))
+	case what == "sendkey" && r.Method == http.MethodPut:
+		k := strings.TrimPrefix(r.PostForm.Get("key"), "alt-sysrq-")
+		v.Keys += k
+		if k == "o" && v.SysRq&128 != 0 {
+			v.previous, v.changed, v.Status = v.Status, now, "stopped"
+		}
+		reply(w, nil)
 	case (what == "status/shutdown" || what == "status/stop") && r.Method == http.MethodPost:
+		if what == "status/stop" {
+			v.Keys += " stop"
+		}
 		v.previous, v.changed = v.Status, now
 		v.Status = "stopped"
 		reply(w, f.addTask(map[string]string{"status/shutdown": "qmshutdown", "status/stop": "qmstop"}[what], id))
@@ -725,6 +744,13 @@ func (f *Fake) PowerOff(id int) {
 	if v, ok := f.vms[id]; ok {
 		v.previous, v.changed, v.Status = v.Status, time.Now(), "stopped"
 	}
+}
+
+// State : état d'une VM et touches reçues (tests).
+func (f *Fake) State(id int) (status, keys string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.vms[id].Status, f.vms[id].Keys
 }
 
 // Remove supprime une VM comme le ferait l'interface de Proxmox (tests).
