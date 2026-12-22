@@ -421,7 +421,7 @@
       <div class="full"><h2 id="addTitle">Ajouter un serveur Proxmox</h2>
         <p class="small mute" style="margin:0">1. L'adresse et l'empreinte du certificat ; 2. les droits que vous accordez à VM Factory ; 3. les réglages.</p></div>
       <label>Nom affiché<input id="aName" required maxlength="40" placeholder="Atelier"></label>
-      <label><span class="lblrow">Adresse<span class="qhelp" tabindex="0" aria-label="Aide sur l'adresse">?<span class="tiptext" role="tooltip">L'adresse que le serveur VM Factory (le conteneur) joint lui-même, en général l'adresse locale du nœud : https://192.0.2.10:8006. Pas une adresse Tailscale ou VPN de ce PC : le conteneur ne la joint pas. Le port 8006 est ajouté s'il manque.</span></span></span><input id="aUrl" required placeholder="https://192.0.2.10:8006"></label>
+      <label><span class="lblrow">Adresse<span class="qhelp" tabindex="0" aria-label="Aide sur l'adresse">?<span class="tiptext" id="aUrlTip" role="tooltip">L'adresse que le serveur VM Factory (le conteneur) joint lui-même, en général l'adresse locale du nœud : https://192.0.2.10:8006. Pas une adresse Tailscale ou VPN de ce PC : le conteneur ne la joint pas. Le port 8006 est ajouté s'il manque.</span></span></span><input id="aUrl" required placeholder="https://192.0.2.10:8006"></label>
       <div id="aErr1" class="err full" hidden></div>
       <div class="row full"><span class="small mute">Rien n'est modifié sur le Proxmox : on lit seulement son certificat.</span><button class="btn main" type="button" id="aProbe">Vérifier l'empreinte</button></div>
 
@@ -717,6 +717,7 @@
 // (shadow DOM) qui contient la page, base = préfixe des appels (relais du lanceur vers le conteneur). Sans lui,
 // rien ne change : la page fonctionne seule, servie par le conteneur.
 const VMF = window.VMF_INTEGRE || null;
+const VIA_PC = !!VMF && VMF.via === "pc"; // lanceur sans conteneur : c'est ce PC qui joint Proxmox
 const ROOT = VMF ? VMF.root : document;
 // Les éléments de l'en-tête (choix du serveur, droits, compte) sont, en mode intégré, dans l'en-tête du lanceur.
 const $ = (id) => ROOT.getElementById(id) || document.getElementById(id);
@@ -751,6 +752,7 @@ const stepNames = { instantane: "Instantané", creer: "Création", demarrer: "D�
 
 // Version de la page, remplacée par celle du lanceur quand la page est intégrée (serveur.PageParts)
 const PAGE_VERSION = "__VMF_PAGE_VERSION__";
+if (VIA_PC) $("aUrlTip").textContent = "L'adresse de Proxmox que ce PC joint (réseau local, VPN ou Tailscale) : https://192.0.2.10:8006. Le port 8006 est ajouté s'il manque.";
 async function start() {
   try {
     const st = await api("/api/etat");

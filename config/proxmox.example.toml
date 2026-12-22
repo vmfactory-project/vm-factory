@@ -3,7 +3,7 @@
 # Un tel fichier contient le SECRET du jeton : ne l'envoyez à personne (config/proxmox.toml est exclu du dépôt). Les valeurs ci-dessous sont des EXEMPLES.
 
 # Nom affiché par la page du serveur VM Factory (facultatif ; par défaut : le nom du nœud)
-nom = "Maison"
+nom = "Mon Proxmox"
 # Stockage des disques des VM, affiché sur le tableau de bord (facultatif ; par défaut « local-lvm »)
 vm_storage = "local-lvm"
 # Compte qui existe dans les modèles (preparer.sh --proxmox --compte, « user » par défaut) : renommé au nom choisi

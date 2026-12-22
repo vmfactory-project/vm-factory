@@ -179,6 +179,7 @@
   .netgrid input { height:36px; font-family:ui-monospace, Consolas, monospace; font-size:13px; }
   .empty { display:flex; flex-direction:column; align-items:center; gap:6px; padding:28px 16px; border:1px dashed var(--field); border-radius:8px; text-align:center; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+  #pxVia { height:40px; padding:0 10px; border:1px solid #3A3D42; border-radius:8px; background:#222427; color:#ECEDEF; font:14px Inter, system-ui, sans-serif; cursor:pointer; }
   body.pxsetup #pxSrvSlot, body.pxsetup #pxUserSlot .user { display:none !important; }
 </style>
 </head>
@@ -196,6 +197,8 @@
           <button type="button" role="tab" id="app-local" aria-selected="true">Local</button>
           <button type="button" role="tab" id="app-px" aria-selected="false">Proxmox<span class="bang" id="pxBang" hidden title="Problème critique sur un serveur">!</span></button>
         </div>
+        <!-- Qui parle à Proxmox : ce lanceur, ou un conteneur VM Factory installé sur un Proxmox -->
+        <div class="pxonly"><select id="pxVia" aria-label="Connexion à Proxmox" title="Depuis ce PC : rien à installer sur Proxmox, le lanceur reste ouvert pendant les créations. Via un conteneur : VM Factory installé sur un Proxmox, toujours allumé et partageable. Les droits de chaque serveur sont détectés automatiquement."><option value="pc">Depuis ce PC</option><option value="conteneur">Via un conteneur</option></select></div>
         <div id="pxSrvSlot" class="pxonly pxhead"></div>
       </div>
     </div>
@@ -364,7 +367,13 @@ const DICT = {
   "Quitter VM Factory": "Quit VM Factory", "Quitter VM Factory ?": "Quit VM Factory?", "Quitter": "Quit", "Création en cours": "Creation in progress",
   "Attendez la fin de la création des VM avant de quitter VM Factory.": "Wait for the VM creation to finish before quitting VM Factory.",
   "Vos VM continuent de fonctionner dans l'hyperviseur. Pour revenir ici, relancez VM Factory.": "Your VMs keep running in the hypervisor. To come back here, start VM Factory again.",
-  "VM Factory est fermé": "VM Factory is closed", "Impossible de quitter": "Cannot quit",
+  "VM Factory est fermé": "VM Factory is closed",
+  "Connexion à Proxmox": "Proxmox connection", "Depuis ce PC": "From this PC", "Via un conteneur": "Through a container", "Connexion non changée": "Connection not changed",
+  "Depuis ce PC : rien à installer sur Proxmox, le lanceur reste ouvert pendant les créations. Via un conteneur : VM Factory installé sur un Proxmox, toujours allumé et partageable. Les droits de chaque serveur sont détectés automatiquement.": "From this PC: nothing to install on Proxmox, the launcher stays open during creations. Through a container: VM Factory installed on a Proxmox, always on and shareable. The rights on each server are detected automatically.",
+  "Une opération est en cours sur Proxmox": "An operation is running on Proxmox", "Elle est suivie depuis ce PC : attendez qu'elle se termine avant de quitter VM Factory.": "It is followed from this PC: wait for it to finish before quitting VM Factory.",
+  "Si vous quittez maintenant, une VM en cours de création peut rester inachevée sur Proxmox : il faudra la supprimer.": "If you quit now, a VM being created may stay unfinished on Proxmox: you will have to delete it.",
+  "Quitter quand même": "Quit anyway", "Vous pouvez fermer cet onglet ; pour revenir, relancez VM Factory.": "You can close this tab; to come back, start VM Factory again.",
+  "une opération est en cours sur Proxmox, depuis ce PC : attendez qu'elle se termine avant de quitter": "an operation is running on Proxmox from this PC: wait for it to finish before quitting", "Impossible de quitter": "Cannot quit",
   "Vos VM continuent de fonctionner dans l'hyperviseur. Vous pouvez fermer cet onglet ; pour revenir, relancez VM Factory.": "Your VMs keep running in the hypervisor. You can close this tab; to come back, start VM Factory again.",
   "Serveur DHCP…": "DHCP server…", "Serveur DHCP de pfSense": "pfSense DHCP server", "Serveur DHCP de pfSense appliqué": "pfSense DHCP server applied", "Serveur DHCP de pfSense enregistré": "pfSense DHCP server saved",
   "Actif": "On", "Début": "Start", "Fin": "End", "serveur DHCP désactivé": "DHCP server disabled",
@@ -742,6 +751,18 @@ $("quit").onclick = () => {
           }
           showClosed("La création a été interrompue et les VM en cours de création ont été supprimées. Vos autres VM continuent de fonctionner dans l'hyperviseur. Vous pouvez fermer cet onglet.");
         } }, "Tout arrêter"))]);
+    return;
+  }
+  if (S?.px_busy) {
+    openDialog([el("div", { class: "dh" }, el("h2", {}, "Une opération est en cours sur Proxmox")),
+      el("div", { class: "db", style: "font-size:14px" },
+        el("p", { style: "margin:0" }, "Elle est suivie depuis ce PC : attendez qu'elle se termine avant de quitter VM Factory."),
+        el("div", { class: "warnbox" }, svg(ICON.warn, 18), el("span", {}, "Si vous quittez maintenant, une VM en cours de création peut rester inachevée sur Proxmox : il faudra la supprimer."))),
+      el("div", { class: "df", style: "justify-content:flex-end;gap:8px" }, el("button", { type: "button", onclick: closeDialog }, "Attendre la fin"),
+        el("button", { type: "button", class: "dangerfill", onclick: async () => {
+          try { await api("/api/quit?force=1", {}); } catch (x) { alertDialog("Impossible de quitter", tr(x.message)); return; }
+          closeDialog(); showClosed("Vous pouvez fermer cet onglet ; pour revenir, relancez VM Factory.");
+        } }, "Quitter quand même"))]);
     return;
   }
   openDialog([el("div", { class: "dh" }, el("h2", {}, "Quitter VM Factory ?")),
@@ -2093,9 +2114,14 @@ function showApp(name) {
 }
 $("app-local").onclick = () => showApp("local");
 $("app-px").onclick = () => showApp("proxmox");
+$("pxVia").onchange = async () => { // autre connexion, autres serveurs : on repart d'une page propre
+  try { await api("/api/source/proxmox/via", { via: $("pxVia").value }); location.reload(); }
+  catch (e) { $("pxVia").value = S.px_via; alertDialog("Connexion non changée", tr(e.message)); }
+};
 function renderPx() {
   if (!S) return;
-  const setup = !S.relais || pxEdit;
+  $("pxVia").value = S.px_via;
+  const setup = S.px_via === "conteneur" && (!S.relais || pxEdit); // « Depuis ce PC » : aucune adresse à régler
   $("pxset").hidden = !setup; $("pxhost").hidden = setup;
   // Réglage de l'adresse du conteneur : la page Proxmox est masquée, ses boutons d'en-tête aussi (sinon « Droits »
   // ou le choix du serveur ouvriraient une fenêtre invisible qui bloque tout jusqu'à Échap)
@@ -2118,7 +2144,7 @@ async function mountPx() {
   const sel = root.querySelector("header.top .srvsel"), usr = root.querySelector("header.top .user");
   if (sel) $("pxSrvSlot").append(sel);
   if (usr) $("pxUserSlot").append(usr);
-  $("pxUserSlot").append(el("button", { type: "button", class: "rightsbtn", style: "height:40px;padding:0 14px;background:transparent",
+  if (S.px_via === "conteneur") $("pxUserSlot").append(el("button", { type: "button", class: "rightsbtn", style: "height:40px;padding:0 14px;background:transparent",
     title: "Changer l'adresse du conteneur VM Factory", onclick: () => { pxEdit = true; $("pxset").textContent = ""; renderPx(); } }, "Conteneur"));
   if (LANG === "en") {
     try { const d = await (await fetch("/px/en.json", { cache: "no-store" })).json(); addDict(d.dict, d.patterns); } catch (e) { /* sans dictionnaire : textes en français */ }
@@ -2132,7 +2158,7 @@ async function mountPx() {
   // Choix du serveur et compte : seulement une fois connecté (pas sur l'écran de connexion)
   const onShow = (id) => { for (const n of [sel, usr]) if (n) n.hidden = id !== "app"; };
   onShow("loading");
-  window.VMF_INTEGRE = { root, host, base: "/px", headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow };
+  window.VMF_INTEGRE = { root, host, base: "/px", via: S.px_via, headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow };
   document.body.append(el("script", { src: "/px/page.js" }));
 }
 function renderPxSetup() {

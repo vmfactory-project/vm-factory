@@ -5,9 +5,10 @@ package serveur
 // PC, sous Linux comme sous Windows.
 
 import (
-	"fmt"
+	"embed"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 
 	"vmfactory/launcher/internal/isogen"
@@ -19,33 +20,34 @@ const ModelToolsISO = "vmf-model-tools.iso"
 // modelToolFiles : fichiers du CD, chemins relatifs au dossier du projet.
 var modelToolFiles = []string{"tools/model/preparer.sh", "agents/linux/lab-init.sh", "agents/linux/lab-init-early.service", "agents/linux/lab-init-late.service"}
 
-// projectDir : dossier du projet (celui qui contient tools/ et agents/), cherché autour du dossier courant.
-func (s *Server) projectDir() (string, error) {
-	cands := []string{s.ProjectDir, "..", "."}
-	for _, d := range cands {
-		if d == "" {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(d, modelToolFiles[0])); err == nil {
-			return d, nil
+// Copies embarquées dans l'exécutable (identiques aux originaux : TestEmbeddedTools). Le lanceur, livré seul, n'a pas le
+// dossier du projet à côté de lui.
+//
+//go:embed outils
+var toolsFS embed.FS
+
+// projectFile : fichier du projet (chemin relatif, un de modelToolFiles), lu dans le dossier du projet s'il est connu
+// (serveur du conteneur, développement), sinon dans la copie embarquée.
+func (s *Server) projectFile(rel string) ([]byte, error) {
+	if s.ProjectDir != "" {
+		for _, d := range []string{s.ProjectDir, "..", "."} {
+			if _, err := os.Stat(filepath.Join(d, modelToolFiles[0])); err == nil {
+				return os.ReadFile(filepath.Join(d, rel))
+			}
 		}
 	}
-	return "", fmt.Errorf("dossier du projet introuvable (tools/model/preparer.sh) : lancez le serveur depuis le dossier launcher, ou indiquez -projet")
+	return toolsFS.ReadFile("outils/" + path.Base(rel))
 }
 
 // ModelToolsCD fabrique le CD d'outils en mémoire.
 func (s *Server) ModelToolsCD() ([]byte, error) {
-	dir, err := s.projectDir()
-	if err != nil {
-		return nil, err
-	}
 	var files []isogen.File
 	for _, f := range modelToolFiles {
-		data, err := os.ReadFile(filepath.Join(dir, f))
+		data, err := s.projectFile(f)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, isogen.File{Name: filepath.Base(f), Data: data})
+		files = append(files, isogen.File{Name: path.Base(f), Data: data})
 	}
 	return isogen.Build("MODELTOOLS", files), nil
 }

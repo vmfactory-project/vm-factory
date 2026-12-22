@@ -25,6 +25,7 @@ import (
 	"vmfactory/launcher/internal/hostinfo"
 	"vmfactory/launcher/internal/hv"
 	"vmfactory/launcher/internal/model"
+	"vmfactory/launcher/internal/serveur"
 )
 
 //go:embed web
@@ -54,6 +55,8 @@ type Server struct {
 	Source *fetch.Switch
 	// SourceForced : source imposée par l'option -server au lancement (pour cette exécution).
 	SourceForced bool
+	pxLocal      *serveur.Server // VM Factory pour Proxmox intégré (« Depuis ce PC »), protégé par mu
+	pxHandler    http.Handler
 	relay        *relay // relais de l'onglet « Proxmox » vers le conteneur (relais.go), protégé par mu
 	Version      string // version de ce lanceur (AAAAMMJJ.HHMM, « dev » si compilé à la main)
 	// OpenFolder ouvre un dossier dans l'explorateur de fichiers (fourni par main ; nil = indisponible).
@@ -101,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	}))
 	mux.HandleFunc("/api/source/tester", s.api(s.sourceTest))
 	mux.HandleFunc("/api/source/proxmox", s.api(s.sourceProxmox))
+	mux.HandleFunc("/api/source/proxmox/via", s.api(s.sourceProxmoxVia))
 	mux.HandleFunc("/api/source/proxmox/tester", s.api(s.sourceProxmoxTest))
 	// Onglet « Proxmox » : la page du conteneur dessinée dans le lanceur, et ses données relayées (relais.go)
 	mux.HandleFunc("/px/page.css", s.pxPage)
@@ -216,7 +220,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"catalog": s.Env.CurrentCatalog(), "hypervisors": hyps, "labs": labs,
-		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "relais": s.relayConfigured(), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
+		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "relais": s.relayConfigured(), "px_via": proxmoxVia(s.Env.DataDir), "px_busy": s.proxmoxBusy(), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
 		"cache": s.Env.Cache(), "offline": s.Env.Offline(), "vmware": vmwStatus,
 		// bandeau « nouvelle version du lanceur » quand le serveur en publie une plus récente
 		"launcher": map[string]string{"version": s.Version, "latest": s.Env.CurrentCatalog().Launcher.Version}})
@@ -255,6 +259,9 @@ func (s *Server) AutoQuitDue(idle, afterBye time.Duration) bool {
 		if !st.Done {
 			return false
 		}
+	}
+	if s.proxmoxBusy() {
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -541,6 +548,10 @@ func (s *Server) quit(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, fmt.Errorf("requête invalide"))
 		return
 	}
+	if s.proxmoxBusy() && r.URL.Query().Get("force") != "1" {
+		fail(w, 409, fmt.Errorf("une opération est en cours sur Proxmox, depuis ce PC : attendez qu'elle se termine avant de quitter"))
+		return
+	}
 	if !s.busy() {
 		writeJSON(w, map[string]string{"ok": "1"})
 		s.Quit()
@@ -667,4 +678,5 @@ func (s *Server) labAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // proxmoxURL : adresse de VM Factory sur Proxmox (onglet « Proxmox »), vide si elle n'est pas réglée.
+func proxmoxVia(dataDir string) string { st, _ := fetch.LoadSettings(dataDir); return st.Via() }
 func proxmoxURL(dataDir string) string { st, _ := fetch.LoadSettings(dataDir); return st.Proxmox }

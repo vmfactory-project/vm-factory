@@ -75,7 +75,7 @@ func (s *Server) sourceSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, _ := fetch.LoadSettings(s.Env.DataDir)
-	next := fetch.Settings{Mode: q.Mode, Proxmox: cur.Proxmox}
+	next := fetch.Settings{Mode: q.Mode, Proxmox: cur.Proxmox, ProxmoxPin: cur.ProxmoxPin, ProxmoxVia: cur.ProxmoxVia}
 	if q.Mode == "dossier" {
 		next.Folder = q.Folder
 	} else {
@@ -128,7 +128,7 @@ func (s *Server) sourceProxmox(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, _ := fetch.LoadSettings(s.Env.DataDir)
 	if q.URL == "" {
-		cur.Proxmox, cur.ProxmoxPin = "", ""
+		cur.Proxmox, cur.ProxmoxPin, cur.ProxmoxVia = "", "", fetch.ViaPC
 	} else {
 		u, err := fetch.CheckURL(q.URL)
 		if err != nil {
@@ -153,13 +153,32 @@ func (s *Server) sourceProxmox(w http.ResponseWriter, r *http.Request) {
 			}
 			pin = p.Fingerprint
 		}
-		cur.Proxmox, cur.ProxmoxPin = u, pin
+		cur.Proxmox, cur.ProxmoxPin, cur.ProxmoxVia = u, pin, fetch.ViaContainer
 	}
 	if err := fetch.SaveSettings(s.Env.DataDir, cur); err != nil {
 		fail(w, 500, err)
 		return
 	}
 	writeJSON(w, map[string]any{"proxmox": cur.Proxmox, "relais": cur.Proxmox != ""})
+}
+
+// sourceProxmoxVia : POST /api/source/proxmox/via {via: "pc"|"conteneur"} : qui parle à Proxmox.
+func (s *Server) sourceProxmoxVia(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		Via string `json:"via"`
+	}
+	if r.Method != "POST" || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&q) != nil ||
+		(q.Via != fetch.ViaPC && q.Via != fetch.ViaContainer) {
+		fail(w, 400, errors.New("requête invalide"))
+		return
+	}
+	cur, _ := fetch.LoadSettings(s.Env.DataDir)
+	cur.ProxmoxVia = q.Via
+	if err := fetch.SaveSettings(s.Env.DataDir, cur); err != nil {
+		fail(w, 500, err)
+		return
+	}
+	writeJSON(w, map[string]any{"via": cur.Via()})
 }
 
 func (s *Server) sourceProxmoxTest(w http.ResponseWriter, r *http.Request) {

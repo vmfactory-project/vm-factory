@@ -62,7 +62,7 @@ func (s *Server) list() []Proxmox {
 }
 
 // LoadServers lit tous les fichiers <données>/serveurs/*.toml (même format que proxmox.toml, plus
-// « nom = "Maison" »). Un fichier invalide est signalé sans empêcher les autres de fonctionner.
+// « nom = "Mon Proxmox" »). Un fichier invalide est signalé sans empêcher les autres de fonctionner.
 func LoadServers(dir string) ([]Proxmox, []error) {
 	files, _ := filepath.Glob(filepath.Join(dir, "serveurs", "*.toml"))
 	sort.Strings(files)
@@ -545,12 +545,8 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 	// Jeton sans droit d'envoyer d'ISO (ex. compte personnel sur un Proxmox qu'on n'administre pas) : réglages par
 	// l'agent invité de la VM, si le jeton peut y écrire.
 	if rt := s.rights(p, false); !rt.ISOUpload && rt.AgentWrite {
-		dir, err := s.projectDir()
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if req.agentScript, err = os.ReadFile(filepath.Join(dir, "agents/linux/lab-init.sh")); err != nil {
+		var err error
+		if req.agentScript, err = s.projectFile("agents/linux/lab-init.sh"); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -753,13 +749,14 @@ func (s *Server) poolIPs(srv string, c *pve.Client, guests []pve.Guest, busy map
 	var ask []pve.Guest
 	ipCacheMu.Lock()
 	for _, g := range guests {
-		if g.Status != "running" {
+		if g.Status != "running" { // rallumée, son adresse sera redemandée
+			delete(ipCache, fmt.Sprintf("%s/%d", srv, g.VMID))
 			continue
 		}
 		e, ok := ipCache[fmt.Sprintf("%s/%d", srv, g.VMID)]
 		ttl := ipCacheTTL
 		if len(e.ips) == 0 {
-			ttl = 10 * time.Second // pas encore d'adresse (VM qui démarre) : redemandée plus tôt
+			ttl = 3 * time.Second // pas encore d'adresse (VM qui démarre) : redemandée plus tôt
 		}
 		if ok && (busy[g.VMID] || now.Sub(e.at) < ttl) {
 			out[g.VMID] = e.ips

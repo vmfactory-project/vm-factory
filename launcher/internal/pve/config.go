@@ -21,7 +21,7 @@ import (
 
 // Config : contenu du fichier proxmox.toml (exemple commenté : config/proxmox.example.toml).
 type Config struct {
-	Name      string // nom affiché (ex. « Maison ») ; par défaut : le nom du nœud
+	Name      string // nom affiché (ex. « Mon Proxmox ») ; par défaut : le nom du nœud
 	VMStorage string // stockage des disques des VM, affiché sur le tableau de bord (par défaut « local-lvm »)
 	// Jeton d'AUDIT (étape 2d), séparé de celui qui crée les VM : compte vmfactory-audit@pve, lecture seule
 	// (PVEAuditor) plus le seul droit de sauvegarder. Facultatif : sans lui, l'audit propose de le configurer.

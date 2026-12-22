@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -81,6 +82,19 @@ func (s *Server) pxAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, _ := fetch.LoadSettings(s.Env.DataDir)
+	if st.Via() == fetch.ViaPC { // « Depuis ce PC » : le serveur intégré au lanceur répond lui-même
+		px, err := s.localProxmox()
+		if err != nil {
+			relayError(w, http.StatusInternalServerError, "serveurs Proxmox de ce PC illisibles : "+err.Error())
+			return
+		}
+		in := r.Clone(r.Context())
+		in.URL.Path, in.URL.RawPath = strings.TrimPrefix(r.URL.Path, "/px"), ""
+		in.Header.Del("X-Token")
+		in.Header.Del("Cookie")
+		px.ServeHTTP(w, in)
+		return
+	}
 	if st.Proxmox == "" {
 		relayError(w, http.StatusNotFound, "aucune adresse de VM Factory sur Proxmox n'est réglée")
 		return
@@ -97,6 +111,33 @@ func (s *Server) pxAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.ServeHTTP(w, r)
+}
+
+// localProxmox : serveur VM Factory intégré, ouvert à la première utilisation (rien ne tourne en mode « Local » seul).
+func (s *Server) localProxmox() (http.Handler, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pxHandler == nil {
+		px, errs := serveur.OpenLocal(filepath.Join(s.Env.DataDir, "proxmox"))
+		if px == nil {
+			return nil, errs[0]
+		}
+		for _, e := range errs {
+			if s.Env.Log != nil {
+				s.Env.Log("serveur Proxmox ignoré : %v", e)
+			}
+		}
+		s.pxLocal, s.pxHandler = px, px.Handler()
+	}
+	return s.pxHandler, nil
+}
+
+// proxmoxBusy : opération en cours sur un Proxmox piloté depuis ce PC (elle s'arrêterait avec le lanceur).
+func (s *Server) proxmoxBusy() bool {
+	s.mu.Lock()
+	px := s.pxLocal
+	s.mu.Unlock()
+	return px != nil && px.Jobs.Running()
 }
 
 // relayConfigured : l'onglet « Proxmox » a-t-il une adresse ?

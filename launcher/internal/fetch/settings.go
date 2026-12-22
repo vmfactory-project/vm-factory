@@ -23,6 +23,24 @@ type Settings struct {
 	// ProxmoxPin : empreinte validée du certificat de cette page (certificat privé du conteneur) ; vide si le
 	// certificat est reconnu par le système (ex. adresse Tailscale ts.net).
 	ProxmoxPin string `json:"empreinte_proxmox,omitempty"`
+	// ProxmoxVia : qui parle à Proxmox, ViaPC (ce lanceur) ou ViaContainer (VM Factory installé dans un conteneur)
+	ProxmoxVia string `json:"proxmox_via,omitempty"`
+}
+
+const (
+	ViaPC        = "pc"
+	ViaContainer = "conteneur"
+)
+
+// Via : connexion à Proxmox choisie ; à défaut, le conteneur s'il est déjà réglé, sinon ce PC.
+func (s Settings) Via() string {
+	if s.ProxmoxVia == ViaPC || s.ProxmoxVia == ViaContainer {
+		return s.ProxmoxVia
+	}
+	if s.Proxmox != "" {
+		return ViaContainer
+	}
+	return ViaPC
 }
 
 // SettingsFile : chemin du fichier des réglages.

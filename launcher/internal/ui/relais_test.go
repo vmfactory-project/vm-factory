@@ -54,7 +54,30 @@ func TestProxmoxRelay(t *testing.T) {
 			t.Fatalf("%s : %d", path, w.Code)
 		}
 	}
-	// Sans adresse réglée : rien à relayer
+	// Sans aucun réglage : « Depuis ce PC », le serveur intégré répond, sans connexion ni serveur Proxmox déclaré
+	pc := func(token bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "http://127.0.0.1:41000/px/api/etat", nil)
+		r.Header.Set("X-VMF", "1")
+		if token {
+			r.Header.Set("X-Token", s.Token)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := pc(true); w.Code != 200 || !strings.Contains(w.Body.String(), `"version"`) {
+		t.Fatalf("depuis ce PC : %d %s", w.Code, w.Body.String())
+	}
+	if w := pc(false); w.Code != http.StatusUnauthorized {
+		t.Fatalf("depuis ce PC, sans jeton : %d", w.Code)
+	}
+	if w := call("POST", "/api/source/proxmox/via", `{"via":"autre"}`, true); w.Code != 400 {
+		t.Fatalf("connexion inconnue acceptée : %d", w.Code)
+	}
+	if w := call("POST", "/api/source/proxmox/via", `{"via":"conteneur"}`, true); w.Code != 200 {
+		t.Fatalf("via un conteneur : %d %s", w.Code, w.Body.String())
+	}
+	// Via un conteneur sans adresse réglée : rien à relayer
 	if w := call("GET", "/px/api/etat", "", true); w.Code != http.StatusNotFound {
 		t.Fatalf("relais sans adresse : %d", w.Code)
 	}
