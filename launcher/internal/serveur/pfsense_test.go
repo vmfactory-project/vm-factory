@@ -192,14 +192,17 @@ func pfsenseCase(t *testing.T, level string) {
 	}
 	if level == "" { // CD vide dans le lecteur de B (sans réglage ni mot de passe), plus de CD de modification
 		for _, n := range fake.ISOs() {
+			if len(fake.ISOData(n)) != pfCDSize { // taille unique : sinon FreeBSD lit hors du CD après un échange
+				t.Fatalf("CD %s : %d octets, attendu %d", n, len(fake.ISOData(n)), pfCDSize)
+			}
 			if strings.Contains(n, "-patch") || strings.Contains(string(fake.ISOData(n)), "LAB_ADMIN_PASSWORD") {
 				t.Fatalf("CD resté sur le stockage : %s", n)
 			}
 		}
-		if !strings.Contains(string(fake.ISOData("vmf-"+strconv.Itoa(a.VMID)+"-labcfg.iso")), "LISEZMOI") {
+		if !strings.Contains(string(fake.ISOData("vmf-"+strconv.Itoa(a.VMID)+"-vide.iso")), "LISEZMOI") {
 			t.Fatalf("pas de CD vide pour A : %v", fake.ISOs())
 		}
-		if !strings.Contains(fake.Conf(b.VMID, "ide2"), "vmf-"+strconv.Itoa(b.VMID)+"-labcfg.iso") && !strings.Contains(fake.CDROM(b.VMID), "labcfg") {
+		if !strings.Contains(fake.Conf(b.VMID, "ide2"), "vmf-"+strconv.Itoa(b.VMID)+"-vide.iso") && !strings.Contains(fake.CDROM(b.VMID), "-vide.iso") {
 			t.Fatalf("pas de CD vide dans le lecteur de B : %q", fake.CDROM(b.VMID))
 		}
 	}
@@ -228,6 +231,11 @@ func pfsenseCase(t *testing.T, level string) {
 		t.Fatalf("suppression de D : %+v", r)
 	}
 	back, _ = pve.LoadConfig(file)
+	for _, n := range fake.ISOs() {
+		if strings.Contains(n, "vmf-"+strconv.Itoa(pd.VMID)+"-") {
+			t.Fatalf("CD de D resté après sa suppression : %s", n)
+		}
+	}
 	if _, still := back.PfSenses[pd.VMID]; still {
 		t.Fatalf("pfSense D supprimé mais toujours noté : %+v", back.PfSenses)
 	}

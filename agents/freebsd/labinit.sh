@@ -26,7 +26,8 @@ serial() { printf '%s\r\n' "$*" > /dev/cuau0 2>/dev/null; }
 
 # mount_cd : monte le premier lecteur qui contient un CD lisible ; 0 si monté
 mount_cd() {
-    umount "$MNT" 2>/dev/null
+    # CD précédent encore monté (fichier gardé ouvert par un service) : démontage forcé, il est en lecture seule
+    if mount | grep -q " on $MNT "; then umount "$MNT" 2>/dev/null || umount -f "$MNT" 2>/dev/null; fi
     for d in /dev/cd0 /dev/cd1 /dev/cd2 /dev/acd0; do
         [ -e "$d" ] || continue
         # lecteur vide (CD éjecté par Proxmox) : pas d'essai de montage, qui écrirait « g_vfs_done() … ENXIO » sur
@@ -47,9 +48,15 @@ apply_patch() {
     . "$P/patch.env"
     [ -n "$VMF_PATCH_ID" ] || return 0
     [ "$VMF_PATCH_ID" = "$(cat "$STATE/patch-id" 2>/dev/null)" ] && return 0
+    # script copié avant tout : CD illisible en entier (CD changé à l'instant) -> rien n'est noté, nouvel essai au
+    # passage suivant. Sans cela, php n'exécuterait rien et la modification serait crue faite.
+    if ! cp "$P/patch.php" "$STATE/patch.run" 2>/dev/null || ! grep -q '^exit(0);' "$STATE/patch.run"; then
+        rm -f "$STATE/patch.run"; return 0
+    fi
     log "Modification $VMF_PATCH_ID : ${VMF_PATCH_DESC:-?}"
     cp "$CONF" "$CONF.pre-patch" 2>/dev/null
-    out=$(/usr/local/bin/php -f "$P/patch.php" 2>&1); rc=$?
+    out=$(/usr/local/bin/php -f "$STATE/patch.run" 2>&1); rc=$?
+    rm -f "$STATE/patch.run"
     out=$(echo "$out" | tr '\r\n|' '  /' | cut -c1-300)
     echo "$VMF_PATCH_ID" > "$STATE/patch-id" # même en cas d'échec : pas de nouvel essai en boucle
     if [ "$rc" -eq 0 ]; then

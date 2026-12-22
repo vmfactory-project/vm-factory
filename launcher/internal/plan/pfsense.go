@@ -321,6 +321,15 @@ func phpPatch(desc, body string) []byte {
 	return []byte(`<?php
 // Modification ponctuelle envoyée par VM Factory : ` + desc + `
 // Exécutée une seule fois par l'agent labinit.sh ; le reste de la configuration n'est pas touché.
+// Lancé depuis le CD : le script se copie sur le disque et se relance de là, sans fichier du CD ouvert. Sinon les
+// services qu'il démarre (relais DHCP…) gardent patch.php ouvert, le CD reste monté et le suivant n'est jamais lu.
+if (strpos(__FILE__, "/mnt/labcfg/") === 0) {
+	$run = "/var/db/labinit/patch.tmp";
+	if (!copy(__FILE__, $run)) { echo "copie du script impossible"; exit(1); }
+	passthru("exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec " . PHP_BINARY . " -f $run 2>&1", $rc);
+	@unlink($run);
+	exit($rc);
+}
 require_once("config.inc");
 require_once("util.inc");
 require_once("interfaces.inc");

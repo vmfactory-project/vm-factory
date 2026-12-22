@@ -780,6 +780,7 @@ func (s *Server) poolIPs(srv string, c *pve.Client, guests []pve.Guest, busy map
 
 // forgetPfSense : une VM supprimée n'est plus un pfSense (son numéro peut resservir à une autre VM).
 func (s *Server) forgetPfSense(srv string, vmid int) {
+	s.majs().drop(srv, vmid)
 	p, ok := s.find(srv)
 	if !ok {
 		return

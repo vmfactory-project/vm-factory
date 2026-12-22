@@ -340,6 +340,7 @@
               <option value="dhcp" id="cAddrDhcp" disabled>DHCP : pas encore (aucun pfSense de VM Factory sur ce réseau)</option></select></label>
             <label id="cIPWrap" hidden style="flex:1; min-width:160px">Adresse IP<input id="cIP" placeholder="10.10.10.20" maxlength="15" autocomplete="off" spellcheck="false"></label>
             <p class="small" id="cIPErr" style="margin:0; flex-basis:100%; color:var(--bad)" hidden></p>
+            <p class="small" id="cIPWarn" style="margin:0; flex-basis:100%; color:var(--warn)" hidden></p>
             <p class="small mute" id="cNetInfo" style="margin:0; flex-basis:100%"></p></div>
           <div class="full" id="pfBox" hidden>
             <div class="small" style="color:var(--sub); margin-bottom:4px">Cartes réseau de pfSense</div>
@@ -965,7 +966,9 @@ async function refresh() {
     if (auditData && auditData.rapport && auditData.rapport.injoignable && Date.now() - auditAsked > 60000) loadAudit(false);
   }
   // Liste des mises à jour relue quand les VM du pool changent (création, suppression, démarrage, arrêt)
-  const majKeyNow = d.vms.map((v) => v.vmid + ":" + v.etat).sort().join(",");
+  // (nom compris : une nouvelle VM peut reprendre le numéro d'une VM supprimée ; création finie et pfSense aussi)
+  const majKeyNow = d.vms.map((v) => v.vmid + ":" + v.nom + ":" + v.etat).sort().join(",") + "|" + (d.pfsense || []).map((p) => p.vmid).join(",")
+    + "|" + d.travaux.filter((j) => j.action === "creer" && j.etat === "en_cours").map((j) => j.vmid).join(",");
   if (!majData || majKeyNow !== majKey) { majKey = majKeyNow; loadMaj(); } else renderMajJobs(d.travaux);
   renderVMs(d);
   renderModels(d.modeles);
@@ -1189,10 +1192,19 @@ function ipProblem() {
   if (r) return t + " est l'adresse de " + r.nom + " (pfSense) : choisissez-en une autre.";
   return "";
 }
+// ipWarning : adresse fixe dans la plage DHCP d'un pfSense de ce réseau ; simple avertissement, la création reste permise
+function ipWarning() {
+  const n = netList.find((x) => x.pont === $("cNet").value), a = ip4(val("cIP") || "");
+  if (!n || $("cAddr").value !== "fixe" || a === null) return "";
+  const r = n.pfsense.find((x) => { const [d, f] = (x.dhcp || "").split("-").map((v) => ip4(v.trim())); return x.dhcp && d !== null && f !== null && a >= d && a <= f; });
+  return r ? "Attention : " + val("cIP") + " est dans la plage DHCP de " + r.nom + " (" + r.dhcp.replace("-", " à ") + "). Il pourrait donner la même adresse à une autre machine." : "";
+}
 function checkIP() {
   if (isPfModel()) return pfCheck();
   const pb = ipProblem();
   $("cIPErr").textContent = pb; $("cIPErr").hidden = !pb;
+  const wn = pb ? "" : ipWarning();
+  $("cIPWarn").textContent = wn; $("cIPWarn").hidden = !wn;
   $("cGo").disabled = !!pb; $("cGo").title = pb;
 }
 function addrRow() {

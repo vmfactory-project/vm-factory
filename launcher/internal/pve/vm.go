@@ -274,35 +274,51 @@ func (c *Client) Destroy(vmid int) error {
 	// Le CD de configuration n'est encore sur le stockage que si la création s'est arrêtée avant de l'éjecter (il
 	// est alors dans le lecteur). Sinon rien à supprimer : une VM qui ne vient pas de VM Factory (adoptée, ou
 	// entrée dans la plage) n'en a pas, et le jeton peut ne pas avoir le droit d'y toucher (Datastore.Allocate).
-	withCD := c.hasOwnCD(vmid)
+	withCD := c.InDrive(vmid, ISOName(vmid))
+	withPf := c.InDrive(vmid, EmptyISOName(vmid)) || c.InDrive(vmid, fmt.Sprintf("vmf-%d-patch.iso", vmid)) // pfSense
 	if err := c.do(http.MethodDelete, c.qemu(vmid),
 		url.Values{"purge": {"1"}, "destroy-unreferenced-disks": {"1"}}, shortTimeout); err != nil {
 		return err
 	}
+	if withPf || withCD { // CD vide et modification en attente d'un pfSense
+		_ = c.DeleteISO(EmptyISOName(vmid))
+		_ = c.DeleteISO(fmt.Sprintf("vmf-%d-patch.iso", vmid))
+	}
 	if !withCD {
 		return nil
 	}
-	_ = c.DeleteISO(fmt.Sprintf("vmf-%d-patch.iso", vmid)) // pfSense : modification en attente de son démarrage
 	if err := c.DeleteISO(ISOName(vmid)); err != nil {
 		return fmt.Errorf("VM %d supprimée, mais son CD de configuration est resté sur le stockage : %w", vmid, err)
 	}
 	return nil
 }
 
-// hasOwnCD : le CD de configuration de VM Factory est-il encore dans un lecteur de la VM ? (configuration illisible :
-// on suppose que oui, pour ne pas laisser de trace sur le stockage)
-func (c *Client) hasOwnCD(vmid int) bool {
+// EmptyISOName : CD vide laissé dans le lecteur d'un pfSense.
+func EmptyISOName(vmid int) string { return fmt.Sprintf("vmf-%d-vide.iso", vmid) }
+
+// InDrive : ce CD de VM Factory est-il dans un lecteur de la VM ? Configuration illisible : on suppose que oui, pour
+// ne pas laisser de trace sur le stockage.
+func (c *Client) InDrive(vmid int, iso string) bool {
+	in, err := c.DriveHas(vmid, iso)
+	return in || err != nil
+}
+
+// DriveHas : comme InDrive, avec l'erreur si la configuration de la VM est illisible.
+func (c *Client) DriveHas(vmid int, iso string) (bool, error) {
 	data, err := c.call(http.MethodGet, c.qemu(vmid)+"/config", nil)
+	if err != nil {
+		return false, err
+	}
 	var cfg map[string]interface{}
-	if err != nil || json.Unmarshal(data, &cfg) != nil {
-		return true
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return false, err
 	}
 	for _, v := range cfg {
-		if s, ok := v.(string); ok && strings.Contains(s, ISOName(vmid)) {
-			return true
+		if s, ok := v.(string); ok && strings.Contains(s, "iso/"+iso) {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // AgentIPv4 : adresses IPv4 de la VM, données par l'agent invité QEMU (vide tant qu'il ne répond pas).

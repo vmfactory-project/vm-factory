@@ -121,6 +121,19 @@ func (j *Jobs) Busy(srv string) map[int]bool {
 	return out
 }
 
+// creating : VM en cours de création (pas encore proposées aux mises à jour ; un pfSense n'est noté qu'à la fin).
+func (j *Jobs) creating(srv string) map[int]bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[int]bool{}
+	for _, x := range j.list {
+		if x.State == "en_cours" && x.Server == srv && x.VMID != 0 && x.Action == "creer" {
+			out[x.VMID] = true
+		}
+	}
+	return out
+}
+
 // --- Création d'une VM ---
 
 // CreateRequest : le formulaire « Créer une VM ».

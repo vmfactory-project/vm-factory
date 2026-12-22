@@ -38,6 +38,13 @@ func (m *majCache) get(srv string, vmid int) (pve.UpdateInfo, bool) {
 	return i, ok
 }
 
+// drop : VM supprimée ; son numéro peut resservir à une autre VM, qui n'hérite pas de son état.
+func (m *majCache) drop(srv string, vmid int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.info[srv], vmid)
+}
+
 func (m *majCache) set(srv string, i pve.UpdateInfo) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -91,10 +98,10 @@ func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	p.Client.LiveStatus(guests, 4*time.Second)
-	busy := s.Jobs.Busy(p.ID)
+	busy, creating := s.Jobs.Busy(p.ID), s.Jobs.creating(p.ID)
 	vms := []majVM{}
 	for _, g := range guests {
-		if g.Pool != cfg.Pool || g.Template == 1 || !cfg.InScope(g.VMID) || !p.Client.OnNode(g) || isPfSense(cfg, g.VMID) {
+		if g.Pool != cfg.Pool || g.Template == 1 || !cfg.InScope(g.VMID) || !p.Client.OnNode(g) || isPfSense(cfg, g.VMID) || creating[g.VMID] {
 			continue
 		}
 		v := majVM{VMID: g.VMID, Name: g.Name, Status: g.Status, Busy: busy[g.VMID]}

@@ -250,3 +250,15 @@ func Build(label string, files []File) []byte {
 	_ = fmt.Sprint
 	return out.Bytes()
 }
+
+// BuildSized : comme Build, complété par des zéros jusqu'à size octets (sans effet si le CD est déjà plus gros).
+// Sert aux CD échangés dans le lecteur d'une VM allumée : FreeBSD garde un moment la taille du CD précédent ; avec
+// des CD de tailles différentes, il lit hors du disque (« Logical block address out of range ») ou refuse de lire la
+// fin du nouveau CD.
+func BuildSized(label string, files []File, size int) []byte {
+	b := Build(label, files)
+	if len(b) < size {
+		b = append(b, make([]byte, size-len(b))...)
+	}
+	return b
+}

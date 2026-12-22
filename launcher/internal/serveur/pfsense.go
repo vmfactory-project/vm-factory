@@ -23,6 +23,9 @@ import (
 // l'agent invité (fichiers « incoming.* » de /var/db/labinit) quand le jeton ne peut pas envoyer d'ISO ; labinit.sh
 // l'installe puis redémarre pfSense.
 
+// pfCDSize : taille de tous les CD présentés à un pfSense (configuration, modification, vide) ; voir isogen.BuildSized.
+const pfCDSize = 1 << 20
+
 // pfMaxLAN : cartes LAN au plus (Proxmox : net0 à net31 par VM, net0 = WAN).
 const pfMaxLAN = 31
 
@@ -234,7 +237,7 @@ func labRouter(r CreateRequest, subnets []model.Subnet) (*plan.VM, []byte, error
 	for _, n := range names {
 		files = append(files, isogen.File{Name: n, Data: v.ConfigFiles[n]})
 	}
-	return v, isogen.Build("LABCFG", files), nil
+	return v, isogen.BuildSized("LABCFG", files, pfCDSize), nil
 }
 
 var reInstance = regexp.MustCompile(`(?m)^LAB_INSTANCE_ID='?([0-9a-f]+)'?`)
@@ -390,12 +393,14 @@ func (j *Jobs) createRouter(c *pve.Client, job *Job, r CreateRequest, v *plan.VM
 	}
 	if !r.viaAgent {
 		step("remplacement du CD de configuration par un CD vide")
-		if err := c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}}); err != nil {
+		err := emptyCD(c, vmid)
+		if err != nil { // pas de CD vide : lecteur vidé (le CD de configuration contient le mot de passe)
+			err = c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}})
+		}
+		if err != nil {
 			msg += " (CD non éjecté : " + err.Error() + ")"
 		} else if err := c.DeleteISO(isoName); err != nil {
 			msg += " (CD resté sur le stockage " + cfg.ISOStorage + " : " + err.Error() + ")"
-		} else {
-			_ = emptyCD(c, vmid)
 		}
 	}
 	return msg, vmid, nil
@@ -403,11 +408,15 @@ func (j *Jobs) createRouter(c *pve.Client, job *Job, r CreateRequest, v *plan.VM
 
 // emptyCD : CD vide (sans réglage ni mot de passe) laissé dans le lecteur de pfSense. Son agent regarde le lecteur
 // toutes les 20 s pour recevoir les modifications ; lecteur vide, FreeBSD écrirait « g_vfs_done() … error = 6 » sur
-// la console à chaque fois. Il porte le nom du CD de configuration : supprimé avec la VM.
+// la console à chaque fois. Il prend directement la place du CD en cours (jamais de lecteur vide entre les deux) et a
+// la même taille que lui (pfCDSize). Supprimé avec la VM.
 func emptyCD(c *pve.Client, vmid int) error {
-	name := pve.ISOName(vmid)
-	_ = c.DeleteISO(name) // ancien CD vide, s'il y en a un
-	data := isogen.Build("VMFVIDE", []isogen.File{{Name: "LISEZMOI.TXT", Data: []byte("CD vide de VM Factory : evite les messages du lecteur vide sur la console de pfSense.\r\n")}})
+	name := pve.EmptyISOName(vmid)
+	if in, err := c.DriveHas(vmid, name); err == nil && in {
+		return nil // déjà en place
+	}
+	_ = c.DeleteISO(name) // CD vide d'une VM précédente de même numéro
+	data := isogen.BuildSized("VMFVIDE", []isogen.File{{Name: "LISEZMOI.TXT", Data: []byte("CD vide de VM Factory : evite les messages du lecteur vide sur la console de pfSense.\r\n")}}, pfCDSize)
 	if err := c.UploadISO(name, data); err != nil {
 		return err
 	}

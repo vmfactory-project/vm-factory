@@ -135,9 +135,13 @@ func (j *Jobs) pfPatch(c *pve.Client, job *Job, vmid int, desc string, php []byt
 	iso := pfPatchISO(vmid)
 	if viaCD {
 		step("envoi de la modification (CD)")
-		_ = c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}})
+		if c.InDrive(vmid, iso) { // modification précédente restée dans le lecteur : même nom, donc retirée d'abord
+			if err := emptyCD(c, vmid); err != nil {
+				return "", err
+			}
+		}
 		_ = c.DeleteISO(iso) // CD d'une modification précédente
-		data := isogen.Build("LABCFG", []isogen.File{{Name: "patch.env", Data: env}, {Name: "patch.php", Data: php}})
+		data := isogen.BuildSized("LABCFG", []isogen.File{{Name: "patch.env", Data: env}, {Name: "patch.php", Data: php}}, pfCDSize)
 		if err := c.UploadISO(iso, data); err != nil {
 			return "", err
 		}
@@ -166,9 +170,9 @@ func (j *Jobs) pfPatch(c *pve.Client, job *Job, vmid int, desc string, php []byt
 		if log, err := c.AgentReadFile(vmid, pfLog); err == nil {
 			if ok, msg, found := patchResult(log, id); found {
 				if viaCD { // CD de modification retiré (l'identifiant est noté, mais autant ne rien laisser), CD vide remis
-					_ = c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}})
-					_ = c.DeleteISO(iso)
-					_ = emptyCD(c, vmid)
+					if emptyCD(c, vmid) == nil {
+						_ = c.DeleteISO(iso)
+					}
 				}
 				if !ok {
 					return "", fmt.Errorf("pfSense a refusé la modification : %s", msg)
@@ -198,6 +202,9 @@ func patchResult(log, id string) (ok bool, msg string, found bool) {
 	lines := strings.Split(log[i:], "\n")
 	for _, l := range lines[1:] {
 		l = strings.TrimSpace(l)
+		if strings.HasSuffix(l, " OK :") { // PHP n'a rien écrit : script illisible (CD mal lu), rien n'a été modifié
+			return false, "le script de modification n'a pas pu être lu dans pfSense (rien n'a été modifié) : recommencez", true
+		}
 		// lignes du journal : « AAAA-MM-JJ HH:MM:SS   OK : … » ou « …   ECHEC (n) : … »
 		if k := strings.Index(l, "OK : "); k >= 0 && !strings.Contains(l[:k], "ECHEC") {
 			return true, strings.TrimSpace(l[k+5:]), true

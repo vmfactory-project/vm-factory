@@ -1365,6 +1365,11 @@
 "^(em\\d) : (.+) a déjà un serveur DHCP sur ce réseau \\(un seul par réseau\\)\\.$",
 "$1: $2 already has a DHCP server on this network (one per network).",
 ""
+],
+[
+"^Attention : (.+) est dans la plage DHCP de (.+) \\((.+) à (.+)\\)\\. Il pourrait donner la même adresse à une autre machine\\.$",
+"Warning: $1 is in the DHCP range of $2 ($3 to $4). It could give the same address to another machine.",
+""
 ]
 ]
 }
