@@ -461,7 +461,12 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	if m := reLabIP.FindSubmatch(v.ConfigFiles["lab.env"]); m != nil && reLabStatic.Match(v.ConfigFiles["lab.env"]) {
 		want = string(m[1])
 	}
-	written := 0 // passages depuis que l'agent a écrit le profil réseau
+	poll := j.Poll // surveillance rapprochée : chaque étape n'est vue qu'au passage suivant
+	if poll > 2*time.Second {
+		poll = 2 * time.Second
+	}
+	var written time.Time // l'agent a écrit le profil réseau (ou, ensuite, le profil a été activé)
+	applied, noExec := false, false
 	for !dhcpInternal && time.Now().Before(end) {
 		ips, err = c.AgentIPv4(vmid)
 		if err == nil && len(ips) > 0 && (want == "" || hasIP(ips, want)) {
@@ -472,14 +477,26 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		// (DHCP) reste actif jusqu'au démarrage suivant. Un redémarrage, une fois.
 		if !rebooted && err == nil {
 			if log, e := c.AgentReadFile(vmid, "/var/log/lab-init.log"); e == nil {
-				// Adresse fixe : le profil est écrit à la toute fin de la première partie de l'agent ; si l'adresse n'est
-				// toujours pas là trois passages plus tard, inutile d'attendre la suite (sur un réseau sans DHCP, la VM
-				// cherche une adresse pendant près d'une minute avant que l'agent ne finisse).
+				// Adresse fixe : le profil est écrit à la toute fin de la première partie de l'agent. NetworkManager le
+				// relit et l'active tout de suite, sans redémarrage ; à défaut (jeton sans ce droit, échec dans la VM),
+				// un redémarrage un peu plus tard, sans attendre la fin de l'agent (près d'une minute sans DHCP).
 				i := strings.LastIndex(log, "Nouvelle instance")
 				if i >= 0 && want != "" && strings.Contains(log[i:], "] Réseau (NetworkManager") {
-					written++
+					if written.IsZero() {
+						written = time.Now()
+					}
+					if !applied && !noExec {
+						step("application de l'adresse fixe")
+						e := c.ApplyNetwork(vmid)
+						var api *pve.APIError
+						if e == nil {
+							applied, written = true, time.Now()
+							continue
+						}
+						noExec = errors.As(e, &api) && api.Status == 403
+					}
 				}
-				if i >= 0 && (written > 3 || strings.Contains(log[i:], "aucune fonctionnalité demandée")) {
+				if i >= 0 && (!written.IsZero() && time.Since(written) > 3*j.Poll || !applied && strings.Contains(log[i:], "aucune fonctionnalité demandée")) {
 					rebooted = true
 					step("redémarrage pour appliquer le réseau")
 					if e := c.Reboot(vmid); e != nil {
@@ -505,7 +522,7 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		} else if err != nil {
 			return "", kept(err)
 		}
-		time.Sleep(j.Poll)
+		time.Sleep(poll)
 	}
 	if !dhcpInternal && len(ips) == 0 {
 		return "", kept(fmt.Errorf("pas d'adresse IP après %s : regardez la console de la VM", j.AgentWait))
@@ -532,7 +549,7 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		} else if err != nil {
 			return "", kept(err)
 		}
-		time.Sleep(j.Poll)
+		time.Sleep(poll)
 	}
 	if dhcpInternal {
 		if got, err := c.AgentIPv4(vmid); err == nil && len(got) > 0 {

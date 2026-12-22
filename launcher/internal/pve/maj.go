@@ -172,6 +172,16 @@ func (c *Client) agentRun(vmid int, script string, timeout time.Duration) (int, 
 	}
 }
 
+// ApplyNetwork : fait relire à NetworkManager le profil « lab » écrit par l'agent VM Factory et l'active, sans
+// redémarrer la VM. Exige le droit de lancer une commande (VM.GuestAgent.Unrestricted), comme les mises à jour.
+func (c *Client) ApplyNetwork(vmid int) error {
+	code, out, err := c.agentRun(vmid, "nmcli connection reload && nmcli --wait 15 connection up lab", 30*time.Second)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("nmcli (%d) : %s", code, strings.TrimSpace(out))
+	}
+	return err
+}
+
 // AgentSettle : durée pendant laquelle on attend qu'un agent pas encore prêt réponde au « ping ».
 var AgentSettle = 3 * time.Minute
 

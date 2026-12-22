@@ -238,8 +238,15 @@ func pfsenseCase(t *testing.T, level string) {
 	if level == "" {
 		fake.LateWait = time.Hour // réseau sans DHCP : la fin de l'agent n'arrive pas, le redémarrage ne l'attend plus
 	}
+	applied := fake.NetApplied
 	for i, name := range []string{"fixe-un", "fixe-deux"} {
 		v := wait(call("POST", "/api/vm/creer", fixed(name)))
+		if level == "" { // premier essai sans redémarrage, second avec nmcli en échec (redémarrage de secours)
+			if done := fake.NetApplied > applied; done != (i == 0) {
+				t.Fatalf("%s : adresse appliquée sans redémarrage = %v", name, done)
+			}
+			applied, fake.NmcliFails = fake.NetApplied, true
+		}
 		if v.State != "ok" || !strings.Contains(v.Message, "10.10.20.77") {
 			t.Fatalf("%s en 10.10.20.77 (essai %d) : %+v", name, i+1, v)
 		}

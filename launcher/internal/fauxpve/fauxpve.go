@@ -90,6 +90,8 @@ type Fake struct {
 	// NetNeedsReboot : la carte d'une VM n'a son adresse qu'après un redémarrage (modèle dont l'agent écrit le
 	// profil réseau quand NetworkManager tourne déjà : profil lu seulement au démarrage suivant)
 	NetNeedsReboot bool
+	NetApplied     int           // profils réseau activés sans redémarrage (nmcli)
+	NmcliFails     bool          // nmcli échoue dans la VM
 	LateWait       time.Duration // premier démarrage : attente entre les deux parties de l'agent (réseau sans DHCP)
 	NoDHCP         bool          // réseau sans serveur DHCP : avant le redémarrage, aucune adresse (avec NetNeedsReboot)
 	Lag            time.Duration // retard de la liste générale sur l'état réel (≈ 10 s sur un vrai Proxmox)
@@ -434,6 +436,17 @@ func (f *Fake) qemu(w http.ResponseWriter, r *http.Request, parts []string, now 
 		}
 		cmd := strings.Join(r.PostForm["command"], " ")
 		pid := 1000 + len(f.execs)
+		if strings.Contains(cmd, "nmcli connection up") || strings.Contains(cmd, "nmcli --wait") {
+			if f.NmcliFails {
+				fail(w, 500, "guest-exec failed")
+				return
+			}
+			v.rebooted = true // même effet que le redémarrage : profil « lab » actif
+			f.NetApplied++
+			f.execs[pid] = &exec{vmid: id, start: now, out: "ok\n"}
+			reply(w, map[string]int{"pid": pid})
+			return
+		}
 		switch {
 		case strings.Contains(cmd, "VMF-LANCER-MAJ"): // lancement détaché : rend la main tout de suite
 			v.majStart = now
