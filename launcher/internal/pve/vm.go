@@ -282,6 +282,7 @@ func (c *Client) Destroy(vmid int) error {
 	if !withCD {
 		return nil
 	}
+	_ = c.DeleteISO(fmt.Sprintf("vmf-%d-patch.iso", vmid)) // pfSense : modification en attente de son démarrage
 	if err := c.DeleteISO(ISOName(vmid)); err != nil {
 		return fmt.Errorf("VM %d supprimée, mais son CD de configuration est resté sur le stockage : %w", vmid, err)
 	}

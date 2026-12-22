@@ -190,8 +190,18 @@ func pfsenseCase(t *testing.T, level string) {
 	if back.PfSenses[b.VMID].Ifaces[1].Relay != "10.10.10.50" || back.PfSenses[b.VMID].Ifaces[0].IP != "10.10.20.2" {
 		t.Fatalf("relais non enregistré : %+v", back.PfSenses[b.VMID])
 	}
-	if level == "" && len(fake.ISOs()) != 0 {
-		t.Fatalf("CD de modification resté sur le stockage : %v", fake.ISOs())
+	if level == "" { // CD vide dans le lecteur de B (sans réglage ni mot de passe), plus de CD de modification
+		for _, n := range fake.ISOs() {
+			if strings.Contains(n, "-patch") || strings.Contains(string(fake.ISOData(n)), "LAB_ADMIN_PASSWORD") {
+				t.Fatalf("CD resté sur le stockage : %s", n)
+			}
+		}
+		if !strings.Contains(string(fake.ISOData("vmf-"+strconv.Itoa(a.VMID)+"-labcfg.iso")), "LISEZMOI") {
+			t.Fatalf("pas de CD vide pour A : %v", fake.ISOs())
+		}
+		if !strings.Contains(fake.Conf(b.VMID, "ide2"), "vmf-"+strconv.Itoa(b.VMID)+"-labcfg.iso") && !strings.Contains(fake.CDROM(b.VMID), "labcfg") {
+			t.Fatalf("pas de CD vide dans le lecteur de B : %q", fake.CDROM(b.VMID))
+		}
 	}
 	if v4 := wait(call("POST", "/api/vm/creer", linux("cli-b", "lab3", "", "dhcp"))); v4.State != "ok" {
 		t.Fatalf("VM en DHCP relayé sur lab3 : %+v", v4)
@@ -205,6 +215,21 @@ func pfsenseCase(t *testing.T, level string) {
 	back, _ = pve.LoadConfig(file)
 	if c.State != "ok" || back.PfSenses[c.VMID].Ifaces[0].Relay != "10.10.10.50" {
 		t.Fatalf("pfSense C avec relais : %+v %+v", c, back.PfSenses[c.VMID])
+	}
+	// pfSense supprimé hors de VM Factory, puis nouveau pfSense qui reprend son numéro : ses cartes à lui
+	fake.Remove(c.VMID)
+	pd := wait(call("POST", "/api/vm/creer", pf("pfd", "", card("lab6", "10.10.60.0/24", "10.10.60.1", "")+","+card("lab7", "10.10.70.0/24", "10.10.70.1", ""))))
+	back, _ = pve.LoadConfig(file)
+	if pd.State != "ok" || pd.VMID != c.VMID || len(back.PfSenses[pd.VMID].Ifaces) != 2 || back.PfSenses[pd.VMID].Ifaces[0].Bridge != "lab6" {
+		t.Fatalf("pfSense D (numéro repris) : %+v %+v", pd, back.PfSenses[pd.VMID])
+	}
+	// pfSense supprimé par VM Factory : oublié aussitôt
+	if r := wait(call("POST", "/api/vm/action", `{"srv":"demo","vmid":`+strconv.Itoa(pd.VMID)+`,"action":"supprimer"}`)); r.State != "ok" {
+		t.Fatalf("suppression de D : %+v", r)
+	}
+	back, _ = pve.LoadConfig(file)
+	if _, still := back.PfSenses[pd.VMID]; still {
+		t.Fatalf("pfSense D supprimé mais toujours noté : %+v", back.PfSenses)
 	}
 }
 
@@ -261,7 +286,7 @@ func TestLabRouterManyCards(t *testing.T) {
 func TestPfDescr(t *testing.T) {
 	used := map[string]bool{"WAN": true}
 	for _, c := range [][2]string{{"Lan-Server", "Lan_Server"}, {"Réseau élèves", "Reseau_eleves"}, {"", "lan3"}, {"2024", "LAN_2024"},
-		{"wan", "wan_2"}, {"lan server", "lan_server_2"}, {"--", "lan7"}} {
+		{"wan", "wan_2"}, {"lan server", "lan_server_2"}, {"--", "lan7"}, {"user", "LAN_user"}} {
 		i := map[string]int{"": 2, "--": 6}[c[0]]
 		if got := pfDescr(c[0], i, used); got != c[1] {
 			t.Fatalf("pfDescr(%q) = %q, attendu %q", c[0], got, c[1])

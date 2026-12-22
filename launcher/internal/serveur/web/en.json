@@ -682,7 +682,8 @@
 "pfSense applique la modification en une minute au plus (allumé) ou à son prochain démarrage (éteint, si VM Factory peut lui envoyer un CD). Suivi dans « Mes VM ».": "pfSense applies the change within a minute (running) or at its next start (stopped, if VM Factory can send it a CD). Progress in “My VMs”.",
 "DHCP de pfSense": "pfSense DHCP",
 "pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps : choisissez l'un ou l'autre.": "pfSense does not accept its DHCP server and the DHCP relay at the same time: choose one or the other.",
-"(sans DHCP de votre box ni d'un tiers). Le nom lisible est aussi donné à l'interface dans pfSense, qui n'accepte que lettres, chiffres et « _ » : « Lan-Server » y devient « Lan_Server ».": "(no DHCP from your router or anyone else). The readable name is also given to the interface in pfSense, which only accepts letters, digits and “_”: “Lan-Server” becomes “Lan_Server” there."
+"(sans DHCP de votre box ni d'un tiers). Le nom lisible est aussi donné à l'interface dans pfSense, qui n'accepte que lettres, chiffres et « _ » : « Lan-Server » y devient « Lan_Server ».": "(no DHCP from your router or anyone else). The readable name is also given to the interface in pfSense, which only accepts letters, digits and “_”: “Lan-Server” becomes “Lan_Server” there.",
+"ex. Lan_Server": "e.g. Lan_Server"
 },
 "patterns": [
 [

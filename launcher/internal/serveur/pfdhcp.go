@@ -135,6 +135,7 @@ func (j *Jobs) pfPatch(c *pve.Client, job *Job, vmid int, desc string, php []byt
 	iso := pfPatchISO(vmid)
 	if viaCD {
 		step("envoi de la modification (CD)")
+		_ = c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}})
 		_ = c.DeleteISO(iso) // CD d'une modification précédente
 		data := isogen.Build("LABCFG", []isogen.File{{Name: "patch.env", Data: env}, {Name: "patch.php", Data: php}})
 		if err := c.UploadISO(iso, data); err != nil {
@@ -164,9 +165,10 @@ func (j *Jobs) pfPatch(c *pve.Client, job *Job, vmid int, desc string, php []byt
 	for {
 		if log, err := c.AgentReadFile(vmid, pfLog); err == nil {
 			if ok, msg, found := patchResult(log, id); found {
-				if viaCD { // CD retiré : il ne sera pas relu (l'identifiant est noté, mais autant ne rien laisser)
+				if viaCD { // CD de modification retiré (l'identifiant est noté, mais autant ne rien laisser), CD vide remis
 					_ = c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}})
 					_ = c.DeleteISO(iso)
+					_ = emptyCD(c, vmid)
 				}
 				if !ok {
 					return "", fmt.Errorf("pfSense a refusé la modification : %s", msg)

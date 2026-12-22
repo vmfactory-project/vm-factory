@@ -43,6 +43,8 @@ type Jobs struct {
 	// Poll : intervalle d'interrogation pendant l'attente de l'agent ; AgentWait : attente maximale.
 	Poll      time.Duration
 	AgentWait time.Duration
+	// OnDeleted : appelé après la suppression d'une VM par VM Factory (le serveur oublie un pfSense supprimé)
+	OnDeleted func(srv string, vmid int)
 }
 
 // NewJobs : réglages normaux (interrogation toutes les 5 s, 10 minutes au plus pour la configuration).
@@ -587,7 +589,14 @@ func (j *Jobs) Action(p Proxmox, account string, vmid int, action string) (*Job,
 	labels := map[string]string{"demarrer": "démarrage", "arreter": "arrêt (60 s au plus, puis forcé)", "supprimer": "suppression"}
 	j.update(job, func(x *Job) { x.Step = labels[action] })
 	reply := j.copyOf(job)
-	go func() { j.finish(job, run(vmid), okMsg) }()
+	srv := p.ID
+	go func() {
+		err := run(vmid)
+		if err == nil && action == "supprimer" && j.OnDeleted != nil {
+			j.OnDeleted(srv, vmid)
+		}
+		j.finish(job, err, okMsg)
+	}()
 	return reply, nil
 }
 

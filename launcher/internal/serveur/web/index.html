@@ -1369,6 +1369,8 @@ function pfSummary() {
         " " + (nm ? nm + " (" + (br || "?") + ")" : br || "?") + " · " + r.querySelector(".pfIp").value.trim() + " · " + r.querySelector(".pfCidr").value.trim() +
         pfDhText(r.querySelector(".pfMode").value, r.querySelector(".pfRange").value, r.querySelector(".pfRelay").value)); }));
 }
+// pfName : nom proposé écrit comme pfSense l'accepte (lettres, chiffres, « _ ») : « lan-RT » devient « lan_RT »
+const pfName = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
 // texte court du DHCP d'une carte (résumé)
 function pfDhText(mode, rng, relay) {
   if (mode === "serveur") return " · DHCP " + rng.trim().replace("-", " à ");
@@ -1405,7 +1407,7 @@ function pfAddRow() {
   if (rows.length >= 31) return; // Proxmox : 32 cartes par VM (net0 à net31), dont le WAN
   const cidr = pfFreeCidr(), base = cidr.replace(/\.0\/24$/, "");
   const br = el("input", { class: "pfBr", list: "pfBridges", placeholder: "pont (ex. vmbr1)", maxlength: "32", spellcheck: "false", "aria-label": "Pont de la carte" });
-  const nm = el("input", { class: "pfName", placeholder: "ex. Lan-Server", maxlength: "30", "aria-label": "Nom lisible du réseau" });
+  const nm = el("input", { class: "pfName", placeholder: "ex. Lan_Server", maxlength: "30", "aria-label": "Nom lisible du réseau" });
   const ci = el("input", { class: "pfCidr mono", value: cidr, maxlength: "18", spellcheck: "false", "aria-label": "Réseau de la carte" });
   const ip = el("input", { class: "pfIp mono", value: base + ".1", maxlength: "15", spellcheck: "false", "aria-label": "Adresse de pfSense sur ce réseau" });
   const dh = el("select", { class: "pfMode", "aria-label": "DHCP sur ce réseau" },
@@ -1420,7 +1422,11 @@ function pfAddRow() {
   // pont déjà utilisé par un pfSense : son réseau est imposé, et l'adresse proposée est la suivante libre
   br.addEventListener("change", () => {
     const known = netList.find((x) => x.pont === br.value.trim());
-    if (known && known.nom && !nm.value) nm.value = known.nom; // nom déjà donné à ce pont
+    // nom proposé : celui déjà donné à ce pont dans VM Factory, sinon le commentaire du pont dans Proxmox ; un nom
+    // proposé (pas tapé) suit le pont choisi
+    const opt = [...$("pfBridges").options].find((o) => o.value === br.value.trim());
+    const prop = pfName((known && known.nom) || (opt && opt.textContent) || "").slice(0, 30);
+    if (!nm.value || nm.dataset.auto) { nm.value = prop; if (prop) nm.dataset.auto = "1"; else delete nm.dataset.auto; }
     const n = netList.find((x) => x.pont === br.value.trim() && x.pfsense.length);
     if (n) {
       ci.value = n.cidr;
@@ -1432,6 +1438,7 @@ function pfAddRow() {
   });
   ci.addEventListener("change", () => { const b = ci.value.trim().replace(/\.0\/\d+$/, ""); if (/^\d+\.\d+\.\d+$/.test(b)) { ip.value = b + ".1"; rng.value = b + ".100-" + b + ".199"; } pfCheck(); });
   for (const x of [br, nm, ci, ip, rng, rel]) x.addEventListener("input", pfCheck);
+  nm.addEventListener("input", () => { delete nm.dataset.auto; }); // nom tapé : gardé si le pont change
   dh.addEventListener("change", pfCheck);
   del.addEventListener("click", () => { row.remove(); pfCheck(); });
   $("pfNets").append(row);

@@ -587,6 +587,13 @@ func (f *Fake) Snapshots(id int) []string {
 func (f *Fake) Backups(id int) int { f.mu.Lock(); defer f.mu.Unlock(); return f.backedUp[id] }
 
 // ISOs : noms des CD présents sur le stockage « local » (pour les tests).
+// ISOData : contenu d'un CD envoyé (nil s'il n'existe pas).
+func (f *Fake) ISOData(name string) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.isoData[name]
+}
+
 func (f *Fake) ISOs() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

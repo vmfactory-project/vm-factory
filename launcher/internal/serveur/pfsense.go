@@ -159,8 +159,8 @@ func pfDescr(label string, i int, used map[string]bool) string {
 	}
 	if name == "" {
 		name = fmt.Sprintf("lan%d", i+1)
-	} else if strings.Trim(name, "0123456789") == "" {
-		name = "LAN_" + name
+	} else if strings.Trim(name, "0123456789") == "" || pfReserved[strings.ToLower(name)] {
+		name = "LAN_" + name // nom fait de chiffres, ou mot réservé de pf (règles du pare-feu invalides)
 	}
 	base := name
 	for k := 2; used[strings.ToUpper(name)]; k++ {
@@ -168,6 +168,17 @@ func pfDescr(label string, i int, used map[string]bool) string {
 	}
 	used[strings.ToUpper(name)] = true
 	return name
+}
+
+// pfReserved : mots réservés de pf, refusés comme nom d'interface par pfSense.
+var pfReserved = map[string]bool{}
+
+func init() {
+	for _, w := range strings.Fields("all any antispoof anchor binat block bitmask divert-to drop from group in inet inet6 keep label " +
+		"limit modulate nat no on out pass port proto queue quick rdr return route-to scrub set state synproxy table tag tagged to user " +
+		"self urpf-failed") {
+		pfReserved[w] = true
+	}
 }
 
 // othersThan : les pfSense d'un réseau sauf celui que l'on modifie (nil s'il n'en reste aucun).
@@ -378,14 +389,29 @@ func (j *Jobs) createRouter(c *pve.Client, job *Job, r CreateRequest, v *plan.VM
 		msg += ", WAN " + wan
 	}
 	if !r.viaAgent {
-		step("retrait du CD de configuration")
+		step("remplacement du CD de configuration par un CD vide")
 		if err := c.SetConfig(vmid, url.Values{"ide2": {"none,media=cdrom"}}); err != nil {
 			msg += " (CD non éjecté : " + err.Error() + ")"
 		} else if err := c.DeleteISO(isoName); err != nil {
 			msg += " (CD resté sur le stockage " + cfg.ISOStorage + " : " + err.Error() + ")"
+		} else {
+			_ = emptyCD(c, vmid)
 		}
 	}
 	return msg, vmid, nil
+}
+
+// emptyCD : CD vide (sans réglage ni mot de passe) laissé dans le lecteur de pfSense. Son agent regarde le lecteur
+// toutes les 20 s pour recevoir les modifications ; lecteur vide, FreeBSD écrirait « g_vfs_done() … error = 6 » sur
+// la console à chaque fois. Il porte le nom du CD de configuration : supprimé avec la VM.
+func emptyCD(c *pve.Client, vmid int) error {
+	name := pve.ISOName(vmid)
+	_ = c.DeleteISO(name) // ancien CD vide, s'il y en a un
+	data := isogen.Build("VMFVIDE", []isogen.File{{Name: "LISEZMOI.TXT", Data: []byte("CD vide de VM Factory : evite les messages du lecteur vide sur la console de pfSense.\r\n")}})
+	if err := c.UploadISO(name, data); err != nil {
+		return err
+	}
+	return c.SetConfig(vmid, url.Values{"ide2": {c.ISOVolume(name) + ",media=cdrom"}})
 }
 
 func hasIP(list []string, ip string) bool {

@@ -82,6 +82,9 @@ func LoadServers(dir string) ([]Proxmox, []error) {
 
 // Handler : toutes les adresses du serveur.
 func (s *Server) Handler() http.Handler {
+	if s.Jobs != nil && s.Jobs.OnDeleted == nil {
+		s.Jobs.OnDeleted = s.forgetPfSense
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.page)
 	mux.HandleFunc("/api/etat", s.api(false, s.state))
@@ -560,12 +563,13 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 	req.onRouter = func(vmid int, pf pve.PfSense) { // pfSense prêt : noté dans le fichier du serveur
 		if q, ok := s.find(id); ok {
 			cfg := q.Client.Config()
-			keep := map[int]pve.PfSense{vmid: pf}
+			keep := map[int]pve.PfSense{}
 			if guests, err := q.Client.Guests(); err == nil { // pfSense supprimés entre-temps : oubliés
 				for g := range livePfSenses(cfg, guests) {
 					keep[g] = cfg.PfSenses[g]
 				}
 			}
+			keep[vmid] = pf // après : un ancien pfSense de même numéro, supprimé hors de VM Factory, est remplacé
 			cfg.PfSenses = keep
 			_, _ = s.storeConfig(id, cfg)
 		}
@@ -772,4 +776,24 @@ func (s *Server) poolIPs(srv string, c *pve.Client, guests []pve.Guest, busy map
 		}
 	}
 	return out
+}
+
+// forgetPfSense : une VM supprimée n'est plus un pfSense (son numéro peut resservir à une autre VM).
+func (s *Server) forgetPfSense(srv string, vmid int) {
+	p, ok := s.find(srv)
+	if !ok {
+		return
+	}
+	cfg := p.Client.Config()
+	if _, was := cfg.PfSenses[vmid]; !was {
+		return
+	}
+	keep := map[int]pve.PfSense{}
+	for id, pf := range cfg.PfSenses {
+		if id != vmid {
+			keep[id] = pf
+		}
+	}
+	cfg.PfSenses = keep
+	_, _ = s.storeConfig(srv, cfg)
 }
