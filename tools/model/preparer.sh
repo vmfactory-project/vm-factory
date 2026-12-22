@@ -44,6 +44,9 @@ case " ${ID:-} ${ID_LIKE:-} " in
   *" rhel "*|*" fedora "*|*" centos "*)  FAMILY=redhat; VBOX=RedHat_64;  VMW=rhel9-64 ;;
   *)                                     FAMILY=${ID:-inconnue}; VBOX=Linux_64; VMW=other5xlinux-64 ;;
 esac
+# Bureau installé : la VM démarre sur un écran de connexion graphique
+DESKTOP=0
+if [ "$(systemctl get-default 2>/dev/null)" = graphical.target ] && [ -e /etc/systemd/system/display-manager.service ]; then DESKTOP=1; fi
 have() { command -v "$1" >/dev/null 2>&1; }
 install_pkg() {   # installe un paquet si le gestionnaire est là (VM avec Internet)
   if have apt-get; then DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" >/dev/null 2>&1
@@ -51,7 +54,7 @@ install_pkg() {   # installe un paquet si le gestionnaire est là (VM avec Inter
   else return 1; fi
 }
 
-echo "=== PREPARER (Linux) : ${PRETTY_NAME:-$ID}, famille « $FAMILY »"
+echo "=== PREPARER (Linux) : ${PRETTY_NAME:-$ID}, famille « $FAMILY »$([ "$DESKTOP" = 1 ] && echo ", avec bureau")"
 echo
 echo "1. Vérifications"
 if [ -d /sys/firmware/efi ]; then bad "la VM a démarré en EFI : décochez « Activer EFI » (VM maîtresse) et réinstallez"; else ok "démarrage BIOS"; fi
@@ -61,7 +64,9 @@ case "$src" in
   /dev/sd[a-z][0-9]*)
     disk=${src%%[0-9]*}
     last=$(lsblk -nlo NAME,TYPE "$disk" | awk '$2=="part"{n=$1} END{print n}')
-    if [ "/dev/$last" = "$src" ]; then ok "partition / ($src, $fs) en dernier sur le disque"
+    if [ "$(lsblk -ndo PTTYPE "$disk" 2>/dev/null)" = dos ] && [ "${src#"$disk"}" -ge 5 ]; then
+      bad "la partition / ($src) est une partition logique : le disque ne pourrait pas être agrandi (réinstallez avec / en partition primaire)"
+    elif [ "/dev/$last" = "$src" ]; then ok "partition / ($src, $fs) en dernier sur le disque"
     else bad "la partition / ($src) n'est pas la dernière du disque ($last après elle) : le disque ne pourrait pas être agrandi"; fi ;;
   /dev/mapper/*|/dev/dm-*) bad "la partition / est sur LVM ($src) : réinstallez sans LVM (partition standard)" ;;
   *) bad "partition / inattendue ($src) : disque SATA attendu (/dev/sda…)" ;;
@@ -89,6 +94,7 @@ if [ "$PROXMOX" = 1 ]; then
   if have_qga; then ok "agent invité QEMU (qemu-guest-agent)"
   else bad "qemu-guest-agent absent : installez le paquet qemu-guest-agent (la VM a-t-elle Internet ?)"; fi
 fi
+case "$FAMILY" in debian|ubuntu|redhat) ;; *) warn "distribution non prévue (ni apt ni dnf ?) : création possible, mais mises à jour non pilotées par VM Factory" ;; esac
 if have vmtoolsd; then ok "outils invités VMware (open-vm-tools)"; else warn "open-vm-tools absent : copier-coller et partie 4 indisponibles sous VMware (paquet open-vm-tools)"; fi
 if systemctl is-enabled sshd >/dev/null 2>&1 || systemctl is-enabled ssh >/dev/null 2>&1; then ok "serveur SSH activé"; else warn "serveur SSH non activé (connexion SSH aux VM impossible)"; fi
 if [ -f "$AGENT_DIR/lab-init.sh" ] && [ -f "$AGENT_DIR/lab-init-early.service" ] && [ -f "$AGENT_DIR/lab-init-late.service" ]; then ok "agent VM Factory trouvé ($AGENT_DIR)"
@@ -111,6 +117,28 @@ systemctl enable lab-init-early.service lab-init-late.service >/dev/null 2>&1 &&
 # Proxmox : service de l'agent invité QEMU (sous Debian, il démarre seul quand Proxmox branche son port virtio ;
 # « enable » peut répondre « static » : ce n'est pas une erreur)
 if [ "$PROXMOX" = 1 ]; then systemctl enable qemu-guest-agent >/dev/null 2>&1 || true; fi
+# AlmaLinux, Rocky… : l'agent invité refuse d'origine les commandes et les fichiers venant de Proxmox (réglage des
+# réseaux, mises à jour et suivi impossibles). On n'interdit plus que la mise en veille.
+QGA="${PREPARER_QGA:-/etc/sysconfig/qemu-ga}"
+if [ "$PROXMOX" = 1 ] && [ -f "$QGA" ]; then
+  no=guest-suspend-disk,guest-suspend-ram,guest-suspend-hybrid
+  sed -i -E "s/^(BLACKLIST_RPC|BLOCK_RPCS)=.*/\1=$no/; s/^FILTER_RPC_ARGS=.*/FILTER_RPC_ARGS=\"--block-rpcs=$no\"/; s/^ALLOW_RPCS=/#ALLOW_RPCS=/" "$QGA"
+  if grep -qE '^[A-Z_]+=.*guest-exec' "$QGA"; then bad "agent invité : commandes encore bloquées dans $QGA"
+  else ok "agent invité : commandes de VM Factory autorisées ($QGA)"; fi
+fi
+# SELinux (mêmes distributions) : le domaine de l'agent invité n'a pas le droit de lancer dnf ou nmcli. Seul CE domaine
+# passe en mode permissif ; SELinux reste actif pour tout le reste de la VM.
+if [ "$PROXMOX" = 1 ] && have semodule && [ -e /sys/fs/selinux/enforce ]; then
+  echo '(typepermissive virt_qemu_ga_t)' > /tmp/vmf-qemu-ga.cil
+  if semodule -X 300 -i /tmp/vmf-qemu-ga.cil; then ok "SELinux : agent invité QEMU autorisé (module vmf-qemu-ga)"
+  else bad "SELinux : module vmf-qemu-ga non chargé (mises à jour et réglage du réseau impossibles)"; fi
+  rm -f /tmp/vmf-qemu-ga.cil
+fi
+# Bureau : après un moment d'inactivité, il met la machine en veille ; une VM en veille ne répond plus
+if [ "$DESKTOP" = 1 ]; then
+  systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1 && ok "bureau : mise en veille désactivée"
+fi
+if [ "$PROXMOX" = 1 ] && [ "$ERR" -gt 0 ]; then echo; echo "RÉSULTAT : $ERR problème(s). Corrigez, puis relancez ce script (la VM n'a pas été éteinte)."; exit 1; fi
 # SELinux (AlmaLinux…) : les outils invités VirtualBox, installés dans /opt, n'ont pas les bonnes étiquettes, et leur
 # service (unconfined_service_t) n'a pas le droit de lancer une commande sous le compte de la VM (unconfined_t) ; la
 # vérification du mot de passe (unix_chkpwd) est alors lancée dans ce même contexte, refusé aussi. Sans ces deux règles,
@@ -140,6 +168,10 @@ printf 'family=%s\nprepared=%s\nproxmox=%s\n' "$FAMILY" "$(date '+%F %T')" "$PRO
 
 echo
 echo "3. Nettoyage (identité de la machine, journaux, historique)"
+# Debian : NetworkManager ne s'occupe pas d'une carte déclarée dans ce fichier (écrit par l'installateur)
+if have ifup && [ -f /etc/network/interfaces ] && [ ! -e /sys/class/net/eth0 ]; then
+  printf 'auto lo\niface lo inet loopback\n' > /etc/network/interfaces
+fi
 rm -f /etc/NetworkManager/system-connections/*            # profils réseau de l'installation (l'agent écrit le sien)
 rm -f /var/lib/NetworkManager/*.lease /var/lib/NetworkManager/internal-* /var/lib/dhcp/*.leases 2>/dev/null
 rm -f /etc/ssh/ssh_host_*                                 # clés SSH : recréées par l'agent dans chaque VM

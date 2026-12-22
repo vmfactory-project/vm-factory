@@ -207,12 +207,17 @@ func WriteConfig(path string, c Config) error {
 	if c.ReadOnly {
 		b.WriteString("lecture_seule = true\n")
 	}
-	if len(c.Adopted) > 0 {
-		ids := make([]string, len(c.Adopted))
-		for i, id := range c.Adopted {
-			ids[i] = strconv.Itoa(id)
+	for _, x := range []struct {
+		key string
+		ids []int
+	}{{"vm_adoptees", c.Adopted}, {"vm_suppression", c.DeleteOK}} {
+		if len(x.ids) > 0 {
+			ids := make([]string, len(x.ids))
+			for i, id := range x.ids {
+				ids[i] = strconv.Itoa(id)
+			}
+			line(x.key, strings.Join(ids, ","))
 		}
-		line("vm_adoptees", strings.Join(ids, ","))
 	}
 	if c.ConsoleURL != "" {
 		line("url_console", c.ConsoleURL)

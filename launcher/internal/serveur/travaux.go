@@ -4,8 +4,10 @@ package serveur
 // La page les voit dans le tableau de bord (« travaux »), avec l'étape en cours, puis le résultat.
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
@@ -24,13 +26,15 @@ import (
 type Job struct {
 	ID      int       `json:"id"`
 	Server  string    `json:"srv"`
-	VMID    int       `json:"vmid"`   // 0 tant que le clone n'existe pas
-	Name    string    `json:"nom"`    // nom de la VM
-	Action  string    `json:"action"` // creer, demarrer, arrêter, supprimer
-	Step    string    `json:"etape"`  // étape en cours, en clair
-	State   string    `json:"etat"`   // en_cours, ok, echec
+	VMID    int       `json:"vmid"`             // 0 tant que le clone n'existe pas
+	Name    string    `json:"nom"`              // nom de la VM
+	Action  string    `json:"action"`           // creer, demarrer, arrêter, supprimer
+	Step    string    `json:"etape"`            // étape en cours, en clair
+	State   string    `json:"etat"`             // en_cours, ok, echec, annule
+	Waiting bool      `json:"attend,omitempty"` // création groupée : pas encore commencée, annulable
 	Message string    `json:"message,omitempty"`
 	Account string    `json:"-"` // compte VM Factory qui l'a lancé
+	net, ip string    // adresse fixe réservée par cette création, avant d'être notée dans la VM
 	Started time.Time `json:"-"`
 	Ended   time.Time `json:"-"`
 }
@@ -43,12 +47,17 @@ type Jobs struct {
 	// Poll : intervalle d'interrogation pendant l'attente de l'agent ; AgentWait : attente maximale.
 	Poll      time.Duration
 	AgentWait time.Duration
+	slots     chan struct{} // créations groupées menées en même temps
+	createMu  sync.Mutex    // une seule demande de création préparée à la fois (noms et adresses réservés)
+	cloneMu   sync.Mutex    // un seul clonage à la fois (numéros de VM, verrou du modèle)
 	// OnDeleted : appelé après la suppression d'une VM par VM Factory (le serveur oublie un pfSense supprimé)
 	OnDeleted func(srv string, vmid int)
 }
 
 // NewJobs : réglages normaux (interrogation toutes les 5 s, 10 minutes au plus pour la configuration).
-func NewJobs() *Jobs { return &Jobs{Poll: 5 * time.Second, AgentWait: 10 * time.Minute} }
+func NewJobs() *Jobs {
+	return &Jobs{Poll: 5 * time.Second, AgentWait: 10 * time.Minute, slots: make(chan struct{}, groupParallel)}
+}
 
 // keepFinished : durée pendant laquelle un travail terminé reste affiché.
 const keepFinished = 10 * time.Minute
@@ -156,10 +165,11 @@ type CreateRequest struct {
 	Server   string `json:"srv"`
 	Template int    `json:"modele"`
 	Name     string `json:"nom"`
+	Count    int    `json:"nombre,omitempty"` // création groupée : nombre de VM identiques (0 ou 1 : une seule)
 	CPUs     int    `json:"cpu"`
 	MemGB    int    `json:"memoire"`
 	User     string `json:"compte"`
-	Domain   string `json:"domaine"` // domaine du réseau de la VM (nom complet : <nom>.<domaine>), ex. maison.internal
+	Domain   string `json:"domaine"` // domaine du réseau de la VM (nom complet : <nom>.<domaine>), ex. vmf.internal
 	Password string `json:"motDePasse"`
 	// Network : pont d'un réseau interne (où se trouve au moins un pfSense de VM Factory) ; vide = réseau de la box.
 	// Gateway : adresse du pfSense choisi comme passerelle sur ce réseau (vide : le seul pfSense du réseau).
@@ -196,7 +206,7 @@ func Family(name string) (string, error) {
 		return "pfsense", nil
 	case strings.Contains(n, "win"):
 		return "", errors.New("les modèles Windows ne sont pas pris en charge sur Proxmox")
-	case strings.Contains(n, "ubuntu"):
+	case strings.Contains(n, "ubuntu") || strings.Contains(n, "mint"):
 		return "ubuntu", nil
 	case strings.Contains(n, "alma") || strings.Contains(n, "rocky") || strings.Contains(n, "rhel") ||
 		strings.Contains(n, "centos") || strings.Contains(n, "fedora"):
@@ -206,6 +216,11 @@ func Family(name string) (string, error) {
 	}
 }
 
+// Desktop : le modèle a-t-il un bureau, d'après son nom (vmf-debian-bureau, vmf-mint…) ? Sert à proposer assez de mémoire.
+func Desktop(name string) bool { return reDesktop.MatchString(strings.ToLower(name)) }
+
+var reDesktop = regexp.MustCompile(`bureau|desktop|(^|[^a-z])gui([^a-z]|$)|mint|gnome|xfce|kde|cinnamon`)
+
 // Check vérifie le formulaire. Le mot de passe est choisi par l'utilisateur : aucune règle imposée,
 // sauf qu'il ne peut pas être vide (une VM sans mot de passe serait ouverte à tous).
 func (r *CreateRequest) Check() error {
@@ -214,9 +229,9 @@ func (r *CreateRequest) Check() error {
 	r.Domain = strings.TrimSuffix(strings.TrimSpace(strings.ToLower(r.Domain)), ".")
 	switch {
 	case r.Domain == "":
-		return errors.New("indiquez le domaine de la VM (ex. maison.internal : .internal est réservé aux réseaux privés)")
+		return errors.New("indiquez le domaine de la VM (ex. vmf.internal : .internal est réservé aux réseaux privés)")
 	case !reDomain.MatchString(r.Domain):
-		return errors.New("domaine invalide : des mots de lettres, chiffres et tirets séparés par des points (ex. maison.internal)")
+		return errors.New("domaine invalide : des mots de lettres, chiffres et tirets séparés par des points (ex. vmf.internal)")
 	case !reVMName.MatchString(r.Name):
 		return errors.New("nom de VM invalide : 2 à 15 caractères, minuscules, chiffres et tirets (ex. srv-web)")
 	case r.CPUs < 1 || r.CPUs > 32:
@@ -294,7 +309,7 @@ func labCD(r CreateRequest, family, modelUser string, net *model.Subnet) (*plan.
 	return v, isogen.Build("LABCFG", files), nil
 }
 
-// reDomain : domaine en minuscules, au moins deux mots séparés par des points (ex. maison.internal).
+// reDomain : domaine en minuscules, au moins deux mots séparés par des points (ex. vmf.internal).
 var reDomain = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
 // withDomain ajoute le domaine au fichier lab.env : l'agent s'en sert pour le nom complet de la VM et la recherche
@@ -306,8 +321,11 @@ func withDomain(env []byte, domain string) []byte {
 	return append(env, []byte("LAB_DOMAIN='"+domain+"'\n")...)
 }
 
-// Create lance la création d'une VM en arrière-plan ; les erreurs du formulaire sont renvoyées tout de suite.
+// Create lance la création d'une ou plusieurs VM en arrière-plan ; les erreurs du formulaire sont renvoyées tout de
+// suite, et rien n'est créé si une seule des VM demandées pose problème. Renvoie le travail de la première.
 func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) {
+	j.createMu.Lock()
+	defer j.createMu.Unlock()
 	c := p.Client
 	tmpl, err := c.Template(r.Template)
 	if err != nil {
@@ -322,7 +340,13 @@ func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) 
 		return nil, err
 	}
 	cfg := c.Config()
+	if r.Count > MaxGroup {
+		return nil, fmt.Errorf("%d VM au plus à la fois", MaxGroup)
+	}
 	if r.router {
+		if r.Count > 1 {
+			return nil, errors.New("les pfSense se créent un par un")
+		}
 		return j.createRouterJob(p, account, r)
 	}
 
@@ -362,25 +386,233 @@ func (j *Jobs) Create(p Proxmox, account string, r CreateRequest) (*Job, error) 
 		}
 		sn = &model.Subnet{CIDR: net.CIDR, Gateway: gw.IP}
 	}
-	v, iso, err := labCD(r, family, cfg.ModelUser, sn)
+	if r.reserved == nil {
+		r.reserved = map[string][]string{}
+	}
+	r.reserved[r.Network] = append(r.reserved[r.Network], j.pendingIPs(p.ID, r.Network)...)
+	items, err := j.prepareGroup(p.ID, r, family, cfg, guests, sn)
 	if err != nil {
 		return nil, err
 	}
-	for _, g := range guests {
-		if g.Name == v.DisplayName && g.Template != 1 { // un modèle peut porter le même nom
-			return nil, fmt.Errorf("une VM %s existe déjà (%d) : choisissez un autre nom", g.Name, g.VMID)
+	var reply *Job
+	var queue []*Job
+	for _, it := range items {
+		job, err := j.start(p.ID, account, "creer", it.v.DisplayName, 0)
+		if err != nil { // nom vérifié ci-dessus pour un groupe ; opération déjà en cours pour une VM seule
+			if reply == nil {
+				return nil, err
+			}
+			break
 		}
+		j.update(job, func(x *Job) {
+			x.net, x.ip = r.Network, it.v.IP
+			if len(items) > 1 {
+				x.Waiting, x.Step = true, "en attente de son tour"
+			}
+		})
+		if reply == nil {
+			reply = j.copyOf(job)
+		}
+		queue = append(queue, job)
 	}
-	job, err := j.start(p.ID, account, "creer", v.DisplayName, 0)
-	if err != nil {
-		return nil, err
-	}
-	reply := j.copyOf(job)
-	go func() {
-		msg, err := j.create(c, job, r, v, iso)
+	run := func(job *Job, it groupItem) {
+		msg, err := j.create(c, job, it.r, it.v, it.iso)
 		j.finish(job, err, msg)
+	}
+	if len(items) == 1 {
+		go run(queue[0], items[0])
+		return reply, nil
+	}
+	go func() { // une place libre à la fois, dans l'ordre des noms
+		for i, job := range queue {
+			j.slots <- struct{}{}
+			if !j.begin(job) { // annulée pendant l'attente
+				<-j.slots
+				continue
+			}
+			go func(job *Job, it groupItem) {
+				defer func() { <-j.slots }()
+				run(job, it)
+			}(job, items[i])
+		}
 	}()
 	return reply, nil
+}
+
+// Création groupée : nombre de VM au plus par demande, et créations menées en même temps (les suivantes attendent).
+const (
+	MaxGroup      = 20
+	groupParallel = 3
+)
+
+type groupItem struct {
+	r   CreateRequest
+	v   *plan.VM
+	iso []byte
+}
+
+// prepareGroup prépare toutes les VM demandées (nom, adresse, CD) avant d'en créer une seule.
+func (j *Jobs) prepareGroup(srv string, r CreateRequest, family string, cfg pve.Config, guests []pve.Guest, sn *model.Subnet) ([]groupItem, error) {
+	taken := map[string]int{}
+	inRange := 0
+	for _, g := range guests {
+		if g.Template != 1 { // un modèle peut porter le même nom
+			taken[g.Name] = g.VMID
+		}
+		if g.VMID >= cfg.VMIDMin && g.VMID <= cfg.VMIDMax {
+			inRange++
+		}
+	}
+	n := r.Count
+	if n < 1 {
+		n = 1
+	}
+	if left := cfg.VMIDMax - cfg.VMIDMin + 1 - inRange - j.pendingClones(srv); left < n {
+		return nil, fmt.Errorf("plus assez de numéros libres entre %d et %d : %d demandé(s), %d libre(s)", cfg.VMIDMin, cfg.VMIDMax, n, left)
+	}
+	names := []string{r.Name}
+	if n > 1 {
+		busy := j.creatingNames(srv)
+		var err error
+		if names, err = groupNames(r.Name, n, func(s string) bool {
+			_, used := taken["vmf-"+s]
+			return used || busy["vmf-"+s]
+		}); err != nil {
+			return nil, err
+		}
+	}
+	var out []groupItem
+	for i, name := range names {
+		one := r
+		one.Name = name
+		if i > 0 && r.AddrMode == "fixe" && sn != nil { // adresses suivantes : les prochaines libres après la première
+			ip, err := nextFreeIP(out[i-1].v.IP, sn.CIDR, r.reserved[r.Network])
+			if err != nil {
+				return nil, err
+			}
+			one.IP = ip
+		}
+		v, iso, err := labCD(one, family, cfg.ModelUser, sn)
+		if err != nil {
+			return nil, err
+		}
+		if id, used := taken[v.DisplayName]; used {
+			return nil, fmt.Errorf("une VM %s existe déjà (%d) : choisissez un autre nom", v.DisplayName, id)
+		}
+		if v.IP != "" {
+			r.reserved[r.Network] = append(r.reserved[r.Network], v.IP)
+		}
+		out = append(out, groupItem{one, v, iso})
+	}
+	return out, nil
+}
+
+var reTrailNum = regexp.MustCompile(`^(.*?)(\d+)$`)
+
+// groupNames : n noms numérotés, en sautant ceux déjà pris. « web » donne web-1, web-2… ; « srv04 » donne srv04, srv05…
+func groupNames(base string, n int, used func(string) bool) ([]string, error) {
+	prefix, num, width := base+"-", 1, 1
+	if m := reTrailNum.FindStringSubmatch(base); m != nil {
+		v, err := strconv.Atoi(m[2])
+		if err != nil {
+			return nil, errors.New("numéro trop grand à la fin du nom")
+		}
+		prefix, num, width = m[1], v, len(m[2])
+	}
+	var out []string
+	for ; len(out) < n; num++ {
+		name := fmt.Sprintf("%s%0*d", prefix, width, num)
+		if !reVMName.MatchString(name) {
+			return nil, fmt.Errorf("nom trop long une fois numéroté (%s) : 15 caractères au plus", name)
+		}
+		if !used(name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
+// nextFreeIP : première adresse libre après ip dans le réseau cidr.
+func nextFreeIP(ip, cidr string, reserved []string) (string, error) {
+	taken := map[string]bool{}
+	for _, x := range reserved {
+		taken[x] = true
+	}
+	_, ipnet, err := net.ParseCIDR(cidr)
+	cur := net.ParseIP(ip).To4()
+	if err != nil || cur == nil {
+		return "", fmt.Errorf("adresse ou réseau invalide (%s, %s)", ip, cidr)
+	}
+	val := binary.BigEndian.Uint32(cur)
+	last := binary.BigEndian.Uint32(ipnet.IP.To4()) | ^binary.BigEndian.Uint32(ipnet.Mask) // adresse de diffusion
+	for val++; val < last; val++ {
+		b := make(net.IP, 4)
+		binary.BigEndian.PutUint32(b, val)
+		if !taken[b.String()] {
+			return b.String(), nil
+		}
+	}
+	return "", fmt.Errorf("plus assez d'adresses libres après %s dans %s", ip, cidr)
+}
+
+// pendingIPs : adresses fixes des créations en cours ou en attente (pas encore notées dans une VM).
+func (j *Jobs) pendingIPs(srv, network string) []string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []string
+	for _, x := range j.list {
+		if x.State == "en_cours" && x.Server == srv && x.net == network && x.ip != "" {
+			out = append(out, x.ip)
+		}
+	}
+	return out
+}
+
+// creatingNames : noms des VM en cours de création ou en attente ; pendingClones : celles qui n'ont pas encore de numéro.
+func (j *Jobs) creatingNames(srv string) map[string]bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	out := map[string]bool{}
+	for _, x := range j.list {
+		if x.State == "en_cours" && x.Server == srv && x.Action == "creer" {
+			out[x.Name] = true
+		}
+	}
+	return out
+}
+
+func (j *Jobs) pendingClones(srv string) int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	n := 0
+	for _, x := range j.list {
+		if x.State == "en_cours" && x.Server == srv && x.Action == "creer" && x.VMID == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// begin : le tour de cette création est venu ; faux si elle a été annulée pendant l'attente.
+func (j *Jobs) begin(job *Job) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	job.Waiting = false
+	return job.State == "en_cours"
+}
+
+// CancelWaiting annule les créations pas encore commencées (id 0 : toutes celles du serveur). Renvoie leur nombre.
+func (j *Jobs) CancelWaiting(srv string, id int) int {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	n := 0
+	for _, x := range j.list {
+		if x.Waiting && x.State == "en_cours" && x.Server == srv && (id == 0 || x.ID == id) {
+			x.State, x.Waiting, x.Ended, x.Message = "annule", false, time.Now(), "annulée avant de commencer"
+			n++
+		}
+	}
+	return n
 }
 
 func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso []byte) (string, error) {
@@ -388,7 +620,9 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 	step := func(s string) { j.update(job, func(x *Job) { x.Step = s }) }
 
 	step("clonage du modèle")
+	j.cloneMu.Lock()
 	vmid, err := c.CloneFree(r.Template, v.DisplayName)
+	j.cloneMu.Unlock()
 	if err != nil {
 		return "", err
 	}
@@ -419,6 +653,9 @@ func (j *Jobs) create(c *pve.Client, job *Job, r CreateRequest, v *plan.VM, iso 
 		val, err := c.NetValue(v.Tmpl.HW.NICModel, n)
 		if n.Kind == "internal" { // réseau interne : le pont choisi
 			val, err = "e1000,bridge="+r.Network, nil
+		}
+		if v.Tmpl.Family == "redhat" { // AlmaLinux 9 et suivantes : pilote e1000 abandonné par Red Hat, virtio toujours présent
+			val = strings.Replace(val, "e1000,", "virtio,", 1)
 		}
 		if err != nil {
 			return "", kept(err)
@@ -632,6 +869,9 @@ func (j *Jobs) Action(p Proxmox, account string, vmid int, action string) (*Job,
 	case "arreter":
 		run, okMsg = c.Stop, "VM arrêtée"
 	case "supprimer":
+		if !c.Config().CanDelete(g) {
+			return nil, pve.ErrOutPool
+		}
 		run, okMsg = c.Destroy, "VM supprimée, avec son disque et son CD"
 	default:
 		return nil, fmt.Errorf("action inconnue : %q", action)

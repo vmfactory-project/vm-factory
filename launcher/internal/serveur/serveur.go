@@ -116,6 +116,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/serveurs/pfsense-dhcp", s.api(true, s.pfDHCPSet))
 	mux.HandleFunc("/api/serveurs/reseaux", s.api(true, s.networksSet))
 	mux.HandleFunc("/api/serveurs/adopter", s.api(true, s.adoptSet))
+	mux.HandleFunc("/api/serveurs/suppression", s.api(true, s.deleteSet))
+	mux.HandleFunc("/api/vm/annuler", s.api(true, s.cancelCreate))
 	mux.HandleFunc("/api/vm/action", s.api(true, s.vmAction))
 	mux.HandleFunc("/api/vm/instantanes", s.api(true, s.snapList))
 	mux.HandleFunc("/api/vm/instantane", s.api(true, s.snapAction))
@@ -406,8 +408,13 @@ type vmRow struct {
 	Adopted bool `json:"adoptee,omitempty"`
 	// Modèles : famille reconnue, ou raison pour laquelle on ne peut pas encore s'en servir.
 	Family   string `json:"famille,omitempty"`
+	Desktop  bool   `json:"bureau,omitempty"`
 	Unusable string `json:"indisponible,omitempty"`
-	Pool     string `json:"pool,omitempty"` // modèle d'un pool de modèles ajouté (vide : pool principal)
+	Pool     string `json:"pool,omitempty"` // modèle ou VM d'un autre pool (vide : pool principal, ou aucun)
+	// OutPool : VM qui n'est pas dans le pool de VM Factory (seulement présentée, ou adoptée)
+	OutPool bool `json:"hors_pool,omitempty"`
+	// DeleteOK : suppression activée par l'utilisateur pour cette VM hors du pool
+	DeleteOK bool `json:"suppression,omitempty"`
 }
 
 // dashboard : tout ce qu'affiche le tableau de bord d'un serveur, lu en parallèle.
@@ -481,7 +488,8 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 	c.LiveStatus(guests, 3*time.Second)
 	busy := s.Jobs.Busy(p.ID)
 	ips := s.poolIPs(p.ID, c, guests, busy)
-	vms, models, outside := []vmRow{}, []vmRow{}, []vmRow{}
+	cfg = s.pruneAdopted(p, cfg, guests)
+	vms, models, outside, others := []vmRow{}, []vmRow{}, []vmRow{}, []vmRow{}
 	otherPools := map[string]bool{} // pools où des modèles sont visibles, proposés comme pools de modèles
 	for _, g := range guests {
 		if !c.OnNode(g) { // cluster : seulement les VM du nœud de ce serveur
@@ -491,16 +499,23 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 			if g.Template == 1 && g.Pool != "" {
 				otherPools[g.Pool] = true
 			}
-			if g.Template != 1 || !cfg.IsModelPool(g.Pool) {
+			if g.Template == 1 && !cfg.IsModelPool(g.Pool) || g.Type == "lxc" {
 				continue
 			}
+			if g.Template != 1 && !cfg.HasAdopted(g.VMID) { // VM existante, hors de VM Factory : présentée à part
+				others = append(others, vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status, Pool: g.Pool, OutPool: true})
+				continue
+			}
+		}
+		if g.Type == "lxc" { // conteneur rangé dans le pool : VM Factory ne gère que des VM
+			continue
 		}
 		l := vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status, IPs: ips[g.VMID], Busy: busy[g.VMID]}
 		if g.Template == 1 {
 			if f, err := Family(g.Name); err != nil {
 				l.Unusable = err.Error()
 			} else {
-				l.Family = f
+				l.Family, l.Desktop = f, Desktop(g.Name)
 			}
 			if g.Pool != cfg.Pool {
 				l.Pool = g.Pool
@@ -510,10 +525,15 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 			// VM du pool hors de la plage de VM Factory : seulement présentée (VM Factory n'y touche pas)
 			outside = append(outside, vmRow{VMID: g.VMID, Name: g.Name, Status: g.Status})
 		} else {
-			l.Adopted = g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax
+			l.OutPool = g.Pool != cfg.Pool
+			l.Adopted = l.OutPool || g.VMID < cfg.VMIDMin || g.VMID > cfg.VMIDMax
+			if l.OutPool {
+				l.Pool, l.DeleteOK = g.Pool, cfg.CanDelete(g)
+			}
 			vms = append(vms, l)
 		}
 	}
+	sort.SliceStable(vms, func(a, b int) bool { return !vms[a].OutPool && vms[b].OutPool }) // VM du pool d'abord
 	if tasks == nil {
 		tasks = []pve.Task{}
 	}
@@ -529,6 +549,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, _ string) {
 		"stockage":      stor,
 		"vms":           vms,
 		"hors_plage":    outside,
+		"autres":        others,
 		"modeles":       models,
 		"reseaux":       internalNets(cfg, guests),
 		"pfsense":       pfSenseTabs(cfg, guests, ips),
@@ -605,6 +626,57 @@ func (s *Server) createVM(w http.ResponseWriter, r *http.Request, account string
 		return
 	}
 	writeJSON(w, job)
+}
+
+// cancelCreate annule une création en attente (ou toutes : id absent). Celles déjà commencées continuent.
+func (s *Server) cancelCreate(w http.ResponseWriter, r *http.Request, _ string) {
+	var q struct {
+		Server string `json:"srv"`
+		ID     int    `json:"id"`
+	}
+	if err := readJSON(w, r, &q); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, map[string]int{"annulees": s.Jobs.CancelWaiting(q.Server, q.ID)})
+}
+
+// onlyIn : numéros de ids présents dans keep.
+func onlyIn(ids, keep []int) []int {
+	out := []int{}
+	for _, id := range ids {
+		for _, k := range keep {
+			if id == k {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// pruneAdopted : une VM adoptée puis supprimée dans Proxmox est oubliée ; sinon une autre VM créée plus tard avec le même
+// numéro serait confiée à VM Factory sans que personne ne l'ait demandé.
+func (s *Server) pruneAdopted(p Proxmox, cfg pve.Config, guests []pve.Guest) pve.Config {
+	if len(cfg.Adopted) == 0 || len(guests) == 0 { // liste vide : lecture en échec, on ne conclut rien
+		return cfg
+	}
+	seen := map[int]bool{}
+	for _, g := range guests {
+		seen[g.VMID] = true
+	}
+	keep := []int{}
+	for _, id := range cfg.Adopted {
+		if seen[id] {
+			keep = append(keep, id)
+		}
+	}
+	if len(keep) != len(cfg.Adopted) {
+		cfg.Adopted = keep
+		cfg.DeleteOK = onlyIn(cfg.DeleteOK, keep)
+		_, _ = s.storeConfig(p.ID, cfg)
+	}
+	return cfg
 }
 
 // takenIPs : adresses déjà prises sur les réseaux internes du serveur, par pont : adresses fixes notées dans les VM

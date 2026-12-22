@@ -182,6 +182,11 @@
   /* Connexion à Proxmox : même menu que le choix du serveur (règles de /px/head.css), avec une infobulle */
   #viaList button > span { display:flex; flex-direction:column; gap:3px; } #viaList .small { line-height:1.4; white-space:normal; }
   .viatip { display:none; position:absolute; top:46px; left:0; z-index:21; width:320px; padding:10px 12px; border-radius:8px; background:#2E3034; border:1px solid #4A4E54; color:#ECEDEF; font-size:12.5px; line-height:1.5; box-shadow:0 12px 32px rgba(0,0,0,.45); }
+  .tipwrap { position:relative; display:inline-flex; } .tipwrap .viatip { left:auto; right:0; top:50px; width:260px; } .tipwrap button:hover ~ .viatip, .tipwrap button:focus-visible ~ .viatip { display:block; }
+  #dlg .rep label { display:flex; flex-direction:column; gap:6px; font-size:14px; } #dlg .rep input, #dlg .rep textarea { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--field); border-radius:8px; background:var(--card); color:var(--ink); font:inherit; font-size:14px; resize:vertical; }
+  #dlg .rep textarea.prev { font-family:ui-monospace, monospace; font-size:12.5px; line-height:1.5; }
+  :root[data-mode=proxmox] #dlg .subt { color:#C3C6CB; } :root[data-mode=proxmox] #dlg .mute { color:#A3A7AD; }
+  :root[data-mode=proxmox] #dlg .rep input, :root[data-mode=proxmox] #dlg .rep textarea { background:#1B1D1F; border-color:#3A3D42; color:#ECEDEF; }
   #viaBtn:hover ~ .viatip, #viaBtn:focus-visible ~ .viatip { display:block; } #viaBtn[aria-expanded=true] ~ .viatip { display:none; }
   /* Fenêtres du lanceur ouvertes depuis l'onglet Proxmox : ses couleurs */
   :root[data-mode=proxmox] #dlg { background:#232528; border-color:#3A3D42; color:#ECEDEF; } :root[data-mode=proxmox] #dlg .dh, :root[data-mode=proxmox] #dlg .df { background:#232528; border-color:#34373B; }
@@ -219,6 +224,7 @@
     <!-- Auteurs du projet -->
     <div class="credit notr"><span id="creditby">Réalisé par</span> <a href="https://julien-chatillon.com" target="_blank" rel="noopener">Julien CHATILLON</a> <span id="creditand">et</span> <a href="https://francois-ferment.fr" target="_blank" rel="noopener">François FERMENT</a> · <a href="https://github.com/vmfactory-project/vm-factory" target="_blank" rel="noopener"><span id="creditsrc">code source</span></a></div>
     <div class="srv">
+      <span class="tipwrap"><button class="themebtn" id="report" type="button" aria-label="Signaler un problème"></button><span class="viatip" role="tooltip">Signaler un problème : prépare un message à envoyer aux auteurs de VM Factory.</span></span>
       <button class="themebtn langbtn notr" id="lang" type="button"></button>
       <button class="themebtn localonly" id="theme" type="button"></button>
       <div id="pxUserSlot" class="pxonly pxhead"></div>
@@ -310,6 +316,7 @@ const svg = (inner, size = 18, stroke = "currentColor") => {
   s.innerHTML = inner; return s;
 };
 const ICON = {
+  bug: '<path d="M8 8a4 4 0 0 1 8 0"/><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M12 12v8M3 13h4M17 13h4M4 7l3 3M20 7l-3 3M4 20l3-3M20 20l-3-3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
   power: '<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',
   check: '<path d="M5 12l5 5L20 7"/>', cross: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -319,10 +326,15 @@ const ICON = {
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   warn: '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17h.01"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'
 };
+// Derniers messages d'erreur vus (en mémoire seulement) : proposés dans « Signaler un problème »
+const ERRS = [];
+function noteErr(m) { m = String(m || "").trim(); if (!m || ERRS[0] === m) return; const i = ERRS.indexOf(m); if (i >= 0) ERRS.splice(i, 1); ERRS.unshift(m); ERRS.length = Math.min(ERRS.length, 5); }
+addEventListener("error", (e) => { if (!/ResizeObserver/.test(e.message)) noteErr("page : " + e.message); });
+addEventListener("unhandledrejection", (e) => noteErr("page : " + ((e.reason && e.reason.message) || e.reason)));
 async function api(path, body) {
   const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) { noteErr(j.error || r.statusText); throw new Error(j.error || r.statusText); }
   return j;
 }
 // Préférences (thème, langue, onglets…) : gardées par le lanceur lui-même, car le navigateur les perdrait
@@ -338,6 +350,16 @@ const store = {
 const LANG = store.get("vmf-lang") === "en" ? "en" : "fr";
 document.documentElement.lang = LANG;
 const DICT = {
+  // 2j.3 : signaler un problème
+  "Signaler un problème": "Report a problem", "Signaler un problème : prépare un message à envoyer aux auteurs de VM Factory.": "Report a problem: prepares a message for the authors of VM Factory.",
+  "Le message sera publié sur GitHub, où tout le monde peut le lire. Rien n'est envoyé tant que vous ne l'avez pas validé là-bas.": "The message will be published on GitHub, where anyone can read it. Nothing is sent until you confirm it there.",
+  "En une phrase, quel est le problème ?": "In one sentence, what is the problem?", "Que faisiez-vous, et que s'est-il passé ?": "What were you doing, and what happened?",
+  "Joindre les derniers messages d'erreur": "Attach the latest error messages", "Message complet, tel qu'il sera publié": "Full message, as it will be published",
+  "Les adresses, les comptes et les noms connus de VM Factory sont remplacés par [masqué]. Relisez quand même : un nom que vous avez tapé vous-même peut rester.": "Addresses, accounts and names known to VM Factory are replaced with [hidden]. Read it again anyway: a name you typed yourself may remain.",
+  "Copier le rapport": "Copy the report", "Continuer sur GitHub": "Continue on GitHub", "Rapport copié.": "Report copied.", "Copie impossible : sélectionnez le texte et copiez-le.": "Copy failed: select the text and copy it.",
+  "GitHub demande un compte (gratuit). Sans compte, copiez le rapport et envoyez-le aux auteurs autrement.": "GitHub requires a (free) account. Without one, copy the report and send it to the authors another way.",
+  "GitHub s'est ouvert dans un nouvel onglet : cliquez sur « Create » là-bas pour envoyer.": "GitHub opened in a new tab: click “Create” there to send.",
+  "Le message est long : il est raccourci pour GitHub. Pour tout envoyer, copiez le rapport et collez-le dans la page GitHub.": "The message is long: it is shortened for GitHub. To send everything, copy the report and paste it into the GitHub page.",
   // 2g.3 : onglet Proxmox dans le lanceur
   "Édition perso · pour Proxmox VE": "Personal edition · for Proxmox VE", "Conteneur": "Container", "Changer l'adresse du conteneur VM Factory": "Change the address of the VM Factory container",
   "Relier ce lanceur à VM Factory sur Proxmox": "Connect this launcher to VM Factory on Proxmox",
@@ -733,6 +755,93 @@ function applyTheme(t) {
   b.setAttribute("aria-label", lbl); b.title = lbl;
 }
 applyTheme(store.get("vmf-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+// ---------- signaler un problème : Issue GitHub préremplie, ou rapport à copier ----------
+// Aucun envoi automatique : le lanceur ouvre une page GitHub que l'utilisateur relit et valide. Aucun jeton dans le programme.
+const ISSUES = "https://github.com/vmfactory-project/vm-factory/issues/new";
+const GENERIC = new Set(["vmfactory", "local", "local-lvm", "local-zfs", "pve", "user", "root", "admin", "labo", "vmf.internal", "en attente"]);
+// mask : retire d'un texte destiné au public ce qui identifie une installation
+function mask(t, names) {
+  const X = LANG === "en" ? "[hidden]" : "[masqué]";
+  for (const n of [...new Set(names || [])].filter((n) => n.length > 2 && !GENERIC.has(n.toLowerCase()) && !/^vmbr\d+$/.test(n)).sort((a, b) => b.length - a.length))
+    t = t.replace(new RegExp("(^|[^\\p{L}\\p{N}])" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}])", "giu"), "$1" + X);
+  return t
+    .replace(/\bhttps?:\/\/(?!github\.com\/vmfactory-project)[^\s"'<>)»]+/gi, "https://" + X)
+    .replace(/\b(?:[0-9a-f]{2}[:-]){5,}[0-9a-f]{2}\b/gi, X)
+    .replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, X)
+    .replace(/[\w.+-]+@[\w.-]+(?:![\w.-]+)?/g, X)
+    .replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+|\/\d+)?\b/g, X)
+    .replace(/\b(?:[0-9a-f]{1,4}:){3,}[0-9a-f:]*\b/gi, X)
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.(?:internal|local|lan|home|arpa|ts\.net)\b/gi, X)
+    .replace(/(\/home\/|\/Users\/|\\Users\\)[^\/\\\s"'»]+/g, "$1" + X)
+    .replace(/\b(?=[\w+\/=-]*\d)[A-Za-z0-9+\/=_-]{32,}/g, X);
+}
+function reportContext() {
+  const px = UI.app === "proxmox", ua = navigator.userAgent, names = [];
+  const sys = /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : /Mac/.test(ua) ? "macOS" : "?";
+  const br = (/(Firefox|Edg|OPR|Chrome)\/(\d+)/.exec(ua) || []); // Edge et Opera se présentent aussi comme Chrome
+  const other = /(Edg|OPR)\/(\d+)/.exec(ua) || br;
+  let more = null;
+  try { more = window.VMF_INTEGRE && window.VMF_INTEGRE.report ? window.VMF_INTEGRE.report() : null; } catch (e) { more = null; }
+  if (more) names.push(...more.noms);
+  for (const l of [...Object.values((S && S.envs) || {}), ...((S && S.labs) || [])])
+    for (const v of [l, ...(l.vms || []), ...(l.others || [])]) names.push(typeof v === "string" ? v : v.name || "");
+  names.push(...((S && S.old_labs) || []).filter((n) => typeof n === "string"));
+  const hv = Object.entries((S && S.hypervisors) || {}).filter(([, e]) => e === "").map(([n]) => n);
+  const T = LANG === "en" ? ["Mode", "Launcher", "System", "Browser", "Hypervisors", "Proxmox VE", "Container", "Rights", "read-only", "from this PC", "through a container", "none"]
+    : ["Mode", "Lanceur", "Système", "Navigateur", "Hyperviseurs", "Proxmox VE", "Conteneur", "Droits", "lecture seule", "depuis ce PC", "via un conteneur", "aucun"];
+  const L = [`- ${T[0]} : ${px ? "Proxmox, " + (S && S.px_via === "conteneur" ? T[10] : T[9]) : "Local"}`,
+    `- ${T[1]} : ${(S && S.release) || "?"}, ${((S && S.launcher) || {}).version || "?"}`, `- ${T[2]} : ${sys}`, `- ${T[3]} : ${other[1] ? other[1].replace("Edg", "Edge").replace("OPR", "Opera") + " " + other[2] : "?"}`];
+  if (!px) L.push(`- ${T[4]} : ${hv.join(", ") || T[11]}`);
+  if (px && more) {
+    if (more.pve) L.push(`- ${T[5]} : ${more.pve}`);
+    if (S && S.px_via === "conteneur" && more.page) L.push(`- ${T[6]} : ${more.page}`);
+    if (more.droits) L.push(`- ${T[7]} : ${more.droits}${more.lecture ? ", " + T[8] : ""}`);
+  }
+  const errs = [...new Set([...(px && more ? more.erreurs : []), ...ERRS])].slice(0, 3).map((e) => (e.length > 400 ? e.slice(0, 400) + "…" : e).replace(/`/g, "'"));
+  return { lines: L, names, errs };
+}
+function reportBody(desc, withErrs) {
+  const c = reportContext(), en = LANG === "en";
+  let b = "### " + (en ? "What happened" : "Ce qui s'est passé") + "\n" + (mask(desc.trim(), c.names) || "…") + "\n\n### " + (en ? "Environment" : "Environnement") + "\n" + c.lines.join("\n");
+  if (withErrs && c.errs.length) b += "\n\n### " + (en ? "Latest errors" : "Derniers messages d'erreur") + "\n```\n" + c.errs.map((e) => mask(e, c.names)).join("\n") + "\n```";
+  return mask(b, []);
+}
+// Adresse GitHub : 7 500 caractères au plus (au-delà, GitHub refuse la page)
+function issueURL(title, body) {
+  const mk = (b) => ISSUES + "?title=" + encodeURIComponent(title) + "&body=" + encodeURIComponent(b);
+  if (mk(body).length <= 7500) return { url: mk(body), cut: false };
+  let b = body;
+  while (mk(b + "\n…").length > 7500) b = [...b].slice(0, Math.floor([...b].length * 0.9)).join("");
+  return { url: mk(b + "\n…"), cut: true };
+}
+function openReport() {
+  const title = el("input", { maxlength: "120", id: "rp-title" }), desc = el("textarea", { rows: "4", maxlength: "3000", id: "rp-desc" });
+  const errs = el("input", { type: "checkbox", style: "width:18px;height:18px;flex:none" }); errs.checked = true;
+  const prev = el("textarea", { class: "prev", rows: "13", readonly: "", id: "rp-prev" }), msg = el("p", { class: "small", role: "status", style: "margin:0;flex:1;min-width:200px" });
+  const upd = () => { prev.value = reportBody(desc.value, errs.checked); };
+  const head = () => mask(title.value.trim(), reportContext().names) || (LANG === "en" ? "Problem in VM Factory" : "Problème dans VM Factory");
+  desc.oninput = upd; errs.onchange = upd; upd();
+  const copy = async () => {
+    const t = head() + "\n\n" + prev.value;
+    try { await navigator.clipboard.writeText(t); msg.textContent = tr("Rapport copié."); }
+    catch (e) { prev.focus(); prev.select(); msg.textContent = tr("Copie impossible : sélectionnez le texte et copiez-le."); }
+  };
+  const go = () => {
+    const i = issueURL(head(), prev.value); window.open(i.url, "_blank", "noopener");
+    msg.textContent = tr(i.cut ? "Le message est long : il est raccourci pour GitHub. Pour tout envoyer, copiez le rapport et collez-le dans la page GitHub." : "GitHub s'est ouvert dans un nouvel onglet : cliquez sur « Create » là-bas pour envoyer.");
+  };
+  openDialog([el("div", { class: "dh" }, el("h2", {}, "Signaler un problème"),
+      el("span", { class: "small subt" }, "Le message sera publié sur GitHub, où tout le monde peut le lire. Rien n'est envoyé tant que vous ne l'avez pas validé là-bas.")),
+    el("div", { class: "db rep" }, el("label", {}, "En une phrase, quel est le problème ?", title), el("label", {}, "Que faisiez-vous, et que s'est-il passé ?", desc),
+      el("label", { style: "flex-direction:row;align-items:center;gap:8px" }, errs, "Joindre les derniers messages d'erreur"),
+      el("label", {}, "Message complet, tel qu'il sera publié", prev),
+      el("span", { class: "xs mute" }, "Les adresses, les comptes et les noms connus de VM Factory sont remplacés par [masqué]. Relisez quand même : un nom que vous avez tapé vous-même peut rester."),
+      el("span", { class: "xs mute" }, "GitHub demande un compte (gratuit). Sans compte, copiez le rapport et envoyez-le aux auteurs autrement.")),
+    el("div", { class: "df" }, msg, el("button", { type: "button", onclick: closeDialog }, "Fermer"), el("button", { type: "button", onclick: copy }, "Copier le rapport"),
+      el("button", { type: "button", class: "primary", onclick: go }, "Continuer sur GitHub"))]);
+  title.focus();
+}
+$("report").append(svg(ICON.bug, 20)); $("report").onclick = openReport;
 $("lang").textContent = LANG === "en" ? "FR" : "EN";
 $("lang").title = LANG === "en" ? "Passer en français" : "Switch to English";
 $("lang").setAttribute("aria-label", $("lang").title);
@@ -1086,6 +1195,7 @@ async function watchJob(job, body, onOk, onDone) {
       }
       if (j.done) {
         if (j.canceled) { $("result").append(el("p", { class: "mute", style: "margin:0" }, "Téléchargement annulé : aucune VM n'a été créée ni modifiée. La partie déjà téléchargée a été effacée.")); break; }
+        if (j.error) noteErr(j.error);
         $("result").append(j.error ? el("p", { class: "badt", style: "margin:0" }, "Échec : " + j.error)
           : el("p", { class: "okt", style: "margin:0" }, body.recreate ? `« ${body.recreate} » a été recréée avec la nouvelle version de son image. Elle se configure seule au premier démarrage.`
             : (body.vms || []).length > 1
@@ -1187,6 +1297,7 @@ async function runScript(v, sc) {
       const j = await api("/api/job?id=" + job);
       $("swlog").textContent = (j.logs || []).join("\n"); $("swlog").scrollTop = 1e9;
       if (j.done) {
+        if (j.error) noteErr(j.error);
         $("swresult").append(j.error ? el("p", { class: "badt", style: "margin:0" }, "Échec : " + j.error)
           : el("p", { class: "okt", style: "margin:0" }, `${sc.name} est installé dans ${v.name}.`));
         break;
@@ -2190,7 +2301,7 @@ async function mountPx() {
   // Choix du serveur et compte : seulement une fois connecté (pas sur l'écran de connexion)
   const onShow = (id) => { for (const n of [sel, usr]) if (n) n.hidden = id !== "app"; };
   onShow("loading");
-  window.VMF_INTEGRE = { root, host, base: "/px", via: S.px_via, headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow };
+  window.VMF_INTEGRE = { root, host, base: "/px", via: S.px_via, headers: { "X-Token": TOKEN }, onBang: (n) => { $("pxBang").hidden = !n; }, onShow, onError: noteErr };
   document.body.append(el("script", { src: "/px/page.js" }));
 }
 function renderPxSetup() {

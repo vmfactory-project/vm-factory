@@ -291,7 +291,9 @@ func (j *Jobs) createRouter(c *pve.Client, job *Job, r CreateRequest, v *plan.VM
 	step := func(s string) { j.update(job, func(x *Job) { x.Step = s }) }
 
 	step("clonage du modèle")
+	j.cloneMu.Lock()
 	vmid, err := c.CloneFree(r.Template, v.DisplayName)
+	j.cloneMu.Unlock()
 	if err != nil {
 		return "", 0, err
 	}

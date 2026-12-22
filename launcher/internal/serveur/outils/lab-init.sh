@@ -140,6 +140,28 @@ early() {
   fi
 }
 
+# Bureau (GNOME, Cinnamon, Xfce, KDE…) : réglages qui citent le compte par son nom. Ouverture de session automatique
+# (LightDM, GDM, SDDM), compte présélectionné à l'écran de connexion, session et image du compte, favoris du
+# gestionnaire de fichiers. Sans effet sur une VM sans bureau.
+rename_desktop() {
+  local old="$1" new="$2" f as="${LABINIT_ACCOUNTS:-/var/lib/AccountsService}"
+  for f in "$ETC"/lightdm/lightdm.conf "$ETC"/lightdm/lightdm.conf.d/*.conf "$ETC"/gdm3/daemon.conf "$ETC"/gdm3/custom.conf \
+           "$ETC"/gdm/custom.conf "$ETC"/sddm.conf "$ETC"/sddm.conf.d/*.conf; do
+    [ -f "$f" ] && sed -i -E "s/^([[:space:]]*(autologin-user|AutomaticLogin|TimedLogin|User)[[:space:]]*=[[:space:]]*)$old[[:space:]]*\$/\1$new/" "$f"
+  done
+  for f in "${LABINIT_LIGHTDM:-/var/lib/lightdm}"/.cache/*/state; do
+    [ -f "$f" ] && sed -i "s/^last-user=$old\$/last-user=$new/" "$f"
+  done
+  if [ -f "$as/users/$old" ]; then
+    mv "$as/users/$old" "$as/users/$new"
+    sed -i "s|/home/$old/|/home/$new/|g; s|icons/$old\$|icons/$new|" "$as/users/$new"
+  fi
+  [ -f "$as/icons/$old" ] && mv "$as/icons/$old" "$as/icons/$new"
+  f="${LABINIT_HOME:-/home}/$new/.config/gtk-3.0/bookmarks"
+  [ -f "$f" ] && sed -i "s|file:///home/$old/|file:///home/$new/|g" "$f"
+  return 0
+}
+
 # Renomme le compte du modèle (LAB_USER, ex. user) en LAB_LOGIN_USER (ex. alex) : même UID, même
 # dossier personnel (déplacé), mêmes droits sudo, ouverture de session automatique conservée (version graphique).
 rename_user() {
@@ -163,6 +185,7 @@ rename_user() {
     [ -f "$ETC/sudoers.d/90-lab" ] && sed -i "s/^$old /$new /" "$ETC/sudoers.d/90-lab"
     [ -f "$ETC/lightdm/lightdm.conf.d/50-lab-autologin.conf" ] &&
       sed -i "s/^autologin-user=$old\$/autologin-user=$new/" "$ETC/lightdm/lightdm.conf.d/50-lab-autologin.conf"
+    rename_desktop "$old" "$new"
     log "Compte $old renommé en $new"
   else
     log "Renommage de $old en $new impossible (détails ci-dessus)"
@@ -183,6 +206,8 @@ apply_base() {
   local who="${LAB_LOGIN_USER:-$LAB_USER}"
   if [ -n "${LAB_ADMIN_PASSWORD:-}" ] && id "$who" >/dev/null 2>&1; then
     echo "$who:$LAB_ADMIN_PASSWORD" | chpasswd && log "Compte de connexion : $who"
+    # Trousseau du bureau : chiffré avec le mot de passe du modèle, il ne s'ouvrirait plus ; recréé à la 1re session
+    rm -rf "/home/$who/.local/share/keyrings"
   fi
   # Réseau : NetworkManager (Linux installés à la main) ou ifupdown (images Debian : eth0, net.ifnames=0)
   if use_nm; then

@@ -142,11 +142,19 @@ func (s *Server) adoptSet(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 	cfg := p.Client.Config()
+	outPool := false
 	if f.On {
 		g, err := p.Client.Guest(f.VMID)
-		if err != nil || g.Pool != cfg.Pool || g.Template == 1 {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("la VM %d n'est pas une VM du pool %s : impossible de l'adopter", f.VMID, cfg.Pool))
+		if err != nil || g.Template == 1 || g.Type == "lxc" || !p.Client.OnNode(g) {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("%d n'est pas une VM de ce nœud : impossible de l'adopter", f.VMID))
 			return
+		}
+		if g.Pool != cfg.Pool {
+			if cfg.ReadOnly || !s.rights(p, false).AllVMs {
+				writeErr(w, http.StatusForbidden, "adopter une VM hors du pool "+cfg.Pool+" demande le niveau « Gestion de toutes les VM du Proxmox » (bouton « Droits »)")
+				return
+			}
+			outPool = true
 		}
 	}
 	keep := []int{}
@@ -155,10 +163,54 @@ func (s *Server) adoptSet(w http.ResponseWriter, r *http.Request, _ string) {
 			keep = append(keep, id)
 		}
 	}
-	if f.On && !cfg.InScope(f.VMID) {
+	if f.On && (outPool || !cfg.InScope(f.VMID)) {
 		keep = append(keep, f.VMID)
 	}
 	cfg.Adopted = keep
+	cfg.DeleteOK = onlyIn(cfg.DeleteOK, keep) // VM rendue : sa suppression est de nouveau bloquée
+	if _, err := s.storeConfig(p.ID, cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// deleteSet : POST /api/serveurs/suppression — active (ou bloque de nouveau) la suppression d'UNE VM adoptée hors du pool.
+func (s *Server) deleteSet(w http.ResponseWriter, r *http.Request, _ string) {
+	var f struct {
+		Server string `json:"srv"`
+		VMID   int    `json:"vmid"`
+		On     bool   `json:"activer"`
+	}
+	if err := readJSON(w, r, &f); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, ok := s.find(f.Server)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "serveur inconnu")
+		return
+	}
+	cfg := p.Client.Config()
+	g, err := p.Client.Guest(f.VMID)
+	if err != nil || g.Pool == cfg.Pool || !cfg.HasAdopted(f.VMID) {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("la VM %d n'est pas une VM adoptée hors du pool %s", f.VMID, cfg.Pool))
+		return
+	}
+	if f.On && (cfg.ReadOnly || !s.rights(p, false).AllVMs) {
+		writeErr(w, http.StatusForbidden, "supprimer une VM hors du pool "+cfg.Pool+" demande le niveau « Gestion de toutes les VM du Proxmox » (bouton « Droits »)")
+		return
+	}
+	keep := []int{}
+	for _, id := range cfg.DeleteOK {
+		if id != f.VMID {
+			keep = append(keep, id)
+		}
+	}
+	if f.On {
+		keep = append(keep, f.VMID)
+	}
+	cfg.DeleteOK = keep
 	if _, err := s.storeConfig(p.ID, cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

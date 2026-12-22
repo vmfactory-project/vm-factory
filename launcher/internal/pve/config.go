@@ -53,6 +53,8 @@ type Config struct {
 	// Adopted : VM du pool hors de la plage confiées une à une à VM Factory (bouton « Adopter »), clé vm_adoptees
 	// (« 320,346 »). Elles sont traitées comme celles de la plage.
 	Adopted []int
+	// DeleteOK : VM adoptées HORS du pool dont l'utilisateur a explicitement activé la suppression (clé vm_suppression).
+	DeleteOK []int
 	// ModelPools : pools supplémentaires où chercher des MODÈLES (clé pools_modeles, « tpl,commun »). Les VM créées
 	// restent dans Pool ; VM Factory ne touche à rien d'autre dans ces pools.
 	ModelPools []string
@@ -111,17 +113,44 @@ func (c Config) IsModelPool(pool string) bool {
 	return false
 }
 
-// InScope : VM confiée à VM Factory (dans la plage, ou adoptée une à une).
-func (c Config) InScope(vmid int) bool {
-	if vmid >= c.VMIDMin && vmid <= c.VMIDMax {
+// CanDelete : VM Factory peut-il supprimer cette VM ? Dans son pool, oui ; hors du pool, seulement après activation.
+func (c Config) CanDelete(g Guest) bool {
+	if g.Pool == c.Pool {
 		return true
 	}
+	for _, id := range c.DeleteOK {
+		if id == g.VMID {
+			return c.HasAdopted(id)
+		}
+	}
+	return false
+}
+
+// HasAdopted : VM confiée une à une à VM Factory (bouton « Adopter »), dans le pool ou hors du pool.
+func (c Config) HasAdopted(vmid int) bool {
 	for _, id := range c.Adopted {
 		if id == vmid {
 			return true
 		}
 	}
 	return false
+}
+
+// Manages : VM Factory peut-il agir sur cette VM ? Dans son pool : plage ou adoption. HORS de son pool : seulement
+// si elle a été adoptée, même quand son numéro est dans la plage.
+func (c Config) Manages(g Guest) bool {
+	if g.Template == 1 || g.Type == "lxc" {
+		return false
+	}
+	return c.HasAdopted(g.VMID) || g.Pool == c.Pool && c.InScope(g.VMID)
+}
+
+// InScope : VM confiée à VM Factory (dans la plage, ou adoptée une à une).
+func (c Config) InScope(vmid int) bool {
+	if vmid >= c.VMIDMin && vmid <= c.VMIDMax {
+		return true
+	}
+	return c.HasAdopted(vmid)
 }
 
 // LoadConfig lit un fichier proxmox.toml.
@@ -211,11 +240,11 @@ func (c *Config) set(key, val string, isText bool) error {
 		"token_id": &c.TokenID, "token_secret": &c.TokenSecret, "fingerprint": &c.Fingerprint, "wan_bridge": &c.WANBridge,
 	}
 	num := map[string]*int{"vmid_min": &c.VMIDMin, "vmid_max": &c.VMIDMax}
-	if key == "vm_adoptees" {
+	if key == "vm_adoptees" || key == "vm_suppression" {
 		if !isText {
 			return fmt.Errorf("%s : liste de numéros entre guillemets attendue (ex. \"320,346\")", key)
 		}
-		c.Adopted = nil
+		ids := []int{}
 		for _, f := range strings.Split(val, ",") {
 			if f = strings.TrimSpace(f); f == "" {
 				continue
@@ -224,7 +253,12 @@ func (c *Config) set(key, val string, isText bool) error {
 			if err != nil || v < 100 {
 				return fmt.Errorf("%s : numéro de VM invalide « %s »", key, f)
 			}
-			c.Adopted = append(c.Adopted, v)
+			ids = append(ids, v)
+		}
+		if key == "vm_suppression" {
+			c.DeleteOK = ids
+		} else {
+			c.Adopted = ids
 		}
 		return nil
 	}

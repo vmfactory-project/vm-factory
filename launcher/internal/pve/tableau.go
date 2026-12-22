@@ -116,6 +116,11 @@ func (c *Client) Tasks(limit int) ([]Task, error) {
 	return out, nil
 }
 
+// shown : VM suivie par le tableau de bord (pool de VM Factory, ou adoptée).
+func (c *Client) shown(g Guest) bool {
+	return g.Template != 1 && g.Type != "lxc" && (g.Pool == c.cfg.Pool || c.cfg.HasAdopted(g.VMID))
+}
+
 // PoolIPs : adresses IPv4 des VM allumées du pool, demandées en parallèle à l'agent invité.
 // Une VM dont l'agent ne répond pas (pas encore démarré, absent) est simplement absente du résultat.
 func (c *Client) PoolIPs(guests []Guest, wait time.Duration) map[int][]string {
@@ -123,7 +128,7 @@ func (c *Client) PoolIPs(guests []Guest, wait time.Duration) map[int][]string {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, g := range guests {
-		if g.Pool != c.cfg.Pool || g.Template == 1 || g.Status != "running" {
+		if !c.shown(g) || g.Status != "running" {
 			continue
 		}
 		wg.Add(1)
@@ -159,7 +164,7 @@ func (c *Client) LiveStatus(guests []Guest, wait time.Duration) {
 	var wg sync.WaitGroup
 	live := map[int]string{}
 	for _, g := range guests {
-		if g.Pool != c.cfg.Pool || g.Template == 1 {
+		if !c.shown(g) {
 			continue
 		}
 		wg.Add(1)

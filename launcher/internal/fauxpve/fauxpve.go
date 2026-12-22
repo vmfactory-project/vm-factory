@@ -27,6 +27,7 @@ type VM struct {
 	Pool     string `json:"pool,omitempty"`
 	Status   string `json:"status"`
 	Template int    `json:"template,omitempty"`
+	Type     string `json:"type,omitempty"`
 	Node     string `json:"node"`
 	booted   time.Time
 	cdrom    string
@@ -124,7 +125,7 @@ func New(tokenID, secret string) *Fake {
 	f.initAccess()
 	now := time.Now()
 	for _, v := range []*VM{
-		{VMID: 100, Name: "service-perso", Status: "running"}, // hors pool : ne doit JAMAIS apparaître dans la page
+		{VMID: 100, Name: "service-perso", Status: "running"}, // hors pool : seulement présentée à part
 		{VMID: 8000, Name: "vmf-srv-web", Pool: "vmfactory", Status: "running", booted: now.Add(-time.Hour),
 			pending: []string{"linux-image-amd64", "openssl", "libssl3t64"}},
 		{VMID: 8001, Name: "vmf-client", Pool: "vmfactory", Status: "stopped",

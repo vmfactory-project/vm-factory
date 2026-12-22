@@ -190,6 +190,10 @@
   .snrow { display:flex; gap:12px; align-items:center; padding:7px 0; border-bottom:1px solid var(--line); font-size:13px; }
   .snrow .nm { flex:1; overflow-wrap:anywhere; } .snrow .dt { color:var(--mute); }
   .act.danger { color:var(--bad); } .act.danger.armed { background:var(--red); border-color:var(--red); color:#fff; }
+  .act.locked3 { justify-content:center; min-width:118px; gap:5px; color:var(--sub); border-style:dashed; transition:background .15s; }
+  .act.locked3.s1 { color:var(--ink); border:1px solid var(--red); background:linear-gradient(90deg, rgba(224,83,61,.55) 33%, transparent 33%); }
+  .act.locked3.s2 { color:#fff; border:1px solid var(--red); background:linear-gradient(90deg, rgba(224,83,61,.75) 66%, transparent 66%); font-weight:600; }
+  button.tagpool { background:transparent; cursor:pointer; border-color:var(--bad); color:var(--bad); margin-top:4px; } button.tagpool:hover { background:rgba(224,83,61,.15); }
   .act:disabled { opacity:.45; cursor:not-allowed; }
   .acts { display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap; }
   .job { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border-radius:8px; background:#1F2124; border:1px solid var(--line); font-size:13px; }
@@ -203,6 +207,8 @@
   /* « ? » d'aide : rond, pas cliquable ; l'explication s'ouvre au survol (ou au clavier, par la touche Tab) */
   .lblrow { display:flex; align-items:center; gap:6px; }
   /* VM du pool hors de la plage : repliées sous la liste, seulement présentées */
+  .othlist { margin-top:0 !important; padding-top:0 !important; max-height:300px; overflow:auto; }
+  .tagpool { display:inline-block; padding:1px 8px; border-radius:10px; border:1px solid var(--line2); color:var(--sub); font-size:12px; white-space:nowrap; } .tagpool.out { border-color:#6FA8DC; color:#9CC7EE; }
   .outbox { margin-top:8px; border-top:1px solid var(--line); padding-top:10px; }
   .outbox summary { cursor:pointer; color:var(--sub); font-size:13px; }
   .outbox .orow { display:flex; gap:12px; align-items:center; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
@@ -333,17 +339,19 @@
         <form id="createForm" class="form" autocomplete="off">
           <label>Modèle<select id="cModel" required></select></label>
           <label>Nom de la VM<input id="cName" placeholder="vm-1" maxlength="15" pattern="[a-z][a-z0-9\-]{0,13}[a-z0-9]" title="2 à 15 caractères : minuscules, chiffres, tirets"></label>
+          <label id="cCountWrap">Nombre de VM<input id="cCount" type="number" value="1" min="1" max="20" required></label>
           <label>Processeurs<input id="cCpu" type="number" value="1" min="1" max="32" required></label>
           <label>Mémoire (Go)<input id="cMem" type="number" value="1" min="1" max="128" required></label>
           <label id="cNetWrap">Réseau<select id="cNet"><option id="cNetBox" value="">Réseau de la box</option></select></label>
           <label id="cUserWrap">Compte créé dans la VM<input id="cUser" placeholder="user" maxlength="32" pattern="[a-z_][a-z0-9_\-]{0,31}" title="minuscules, chiffres, _ et -"></label>
+          <p class="small mute full" id="cNames" style="margin:-4px 0 0" hidden></p>
           <div class="full row" id="cAddrRow" hidden style="gap:10px; justify-content:flex-start; flex-wrap:wrap">
             <label id="cGwWrap" hidden style="flex:1; min-width:200px">Passerelle (pfSense)<select id="cGw"></select></label>
             <label style="flex:1; min-width:200px">Adresse sur ce réseau<select id="cAddr">
               <option value="auto">Fixe, choisie par VM Factory (à partir de .10)</option>
               <option value="fixe">Fixe, choisie par vous</option>
               <option value="dhcp" id="cAddrDhcp" disabled>DHCP : pas encore (aucun pfSense de VM Factory sur ce réseau)</option></select></label>
-            <label id="cIPWrap" hidden style="flex:1; min-width:160px">Adresse IP<input id="cIP" placeholder="10.10.10.20" maxlength="15" autocomplete="off" spellcheck="false"></label>
+            <label id="cIPWrap" hidden style="flex:1; min-width:160px"><span id="cIPText">Adresse IP</span><input id="cIP" placeholder="10.10.10.20" maxlength="15" autocomplete="off" spellcheck="false"></label>
             <p class="small" id="cIPErr" style="margin:0; flex-basis:100%; color:var(--bad)" hidden></p>
             <p class="small" id="cIPWarn" style="margin:0; flex-basis:100%; color:var(--warn)" hidden></p>
             <p class="small mute" id="cNetInfo" style="margin:0; flex-basis:100%"></p></div>
@@ -388,13 +396,20 @@
           <div class="row outrange"><span class="small">Plage de VM Factory</span><input id="plMin" type="number" min="100" aria-label="Début de la plage"><span class="small">à</span><input id="plMax" type="number" min="100" aria-label="Fin de la plage"><button class="btn sm" type="button" id="plSave">Modifier la plage</button><span id="plErr" class="small" style="color:var(--bad)"></span></div>
         </details>
       </section>
+      <!-- VM du nœud qui ne sont pas dans le pool de VM Factory : présentées à part, sans y toucher -->
+      <section class="card" id="othCard" data-block="autres" hidden>
+        <div class="head"><h2>Autres VM de ce nœud</h2><span class="small mute" id="othN"></span></div>
+        <p class="small mute" style="margin:0 0 6px" id="othHelp"></p>
+        <div class="outbox othlist"><div id="othList" role="list"></div></div>
+        <p class="small mute" id="othWhy" style="margin:8px 0 0" hidden></p>
+      </section>
       <!-- Mises à jour des VM du pool (2d.4) -->
       <section class="card" id="majCard" data-block="maj" hidden>
-        <div class="head"><h2>Mises à jour des VM du pool</h2>
+        <div class="head"><h2>Mises à jour des VM</h2>
           <div class="acts"><button class="btn sm" type="button" id="majAll" hidden>Vérifier les VM allumées</button></div></div>
         <div id="majErr" class="err" hidden style="margin:8px 0"></div>
         <div id="majList"></div>
-        <p class="small mute" id="majNote" hidden style="margin:10px 0 0">Seules les VM Debian ou Ubuntu dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas.
+        <p class="small mute" id="majNote" hidden style="margin:10px 0 0">Seules les VM Linux (Debian, Ubuntu, Linux Mint, AlmaLinux) dont l'agent invité tourne peuvent être vérifiées et mises à jour ; les conteneurs ne le peuvent pas.
           Une VM éteinte garde le dernier état connu ; « l'allumer » la démarre le temps de la vérification ou de la mise à jour, puis la rééteint. Les instantanés <span class="mono">vmf-avant-maj-…</span>
           restent dans Proxmox (VM &gt; Instantanés) : supprimez-les quand la mise à jour vous convient.</p>
       </section>
@@ -515,6 +530,20 @@
     <label>Adresse<input id="consIn" placeholder="https://192.0.2.10:8006" maxlength="200" spellcheck="false"></label>
     <div class="row" style="margin-top:10px"><span id="consErr" class="small" style="color:var(--bad); flex:1"></span><button class="btn main" type="button" id="consSave">Enregistrer</button></div>
   </dialog>
+  <!-- Suppression d'une VM hors du pool : dernière question avant de l'activer -->
+  <dialog id="udDlg" aria-labelledby="udTitle">
+    <h2 id="udTitle">Activer la suppression de cette VM ?</h2>
+    <p style="margin:4px 0 10px; font-weight:600" id="udName"></p>
+    <p style="margin:0 0 6px">Cette VM ne vient pas de VM Factory. Une fois la suppression activée :</p>
+    <ul style="margin:0 0 10px; padding-left:20px; line-height:1.6">
+      <li>le bouton « Supprimer » effacera la VM, <b>tous ses disques et ses instantanés</b>, définitivement.</li>
+      <li>elle sera aussi retirée des sauvegardes planifiées de Proxmox.</li>
+      <li>VM Factory n'en garde aucune copie : seule une sauvegarde déjà faite permettrait de la récupérer.</li>
+    </ul>
+    <p class="note" style="margin:0 0 10px">Rien n'est supprimé maintenant : le bouton « Supprimer » demandera encore une confirmation. Vous pourrez bloquer de nouveau la suppression à tout moment.</p>
+    <div class="row" style="justify-content:flex-end; gap:8px"><span id="udErr" class="small" role="alert" style="color:var(--bad); flex:1"></span>
+      <button class="btn main" type="button" id="udNo">Garder bloquée</button><button class="btn" type="button" id="udGo" style="border-color:var(--red); color:var(--bad)">Activer la suppression</button></div>
+  </dialog>
   <!-- Mot de passe du compte VM Factory -->
   <dialog id="pwDlg" aria-labelledby="pwTitle">
     <div class="row"><h2 id="pwTitle" style="flex:1">Changer le mot de passe</h2><button class="btn" type="button" id="pwClose">Fermer</button></div>
@@ -577,6 +606,10 @@
     <div class="row"><h2 id="mTitle" style="flex:1">Tutoriel : ajouter un modèle</h2><button class="btn" type="button" id="mClose">Fermer</button></div>
     <div class="tabs" role="tablist" aria-label="Système du modèle" style="margin-bottom:8px">
       <button type="button" role="tab" class="sTab" data-s="debian" aria-selected="true">Debian</button>
+      <button type="button" role="tab" class="sTab" data-s="debian-bureau" aria-selected="false">Debian avec bureau</button>
+      <button type="button" role="tab" class="sTab" data-s="alma" aria-selected="false">AlmaLinux</button>
+      <button type="button" role="tab" class="sTab" data-s="mint" aria-selected="false">Linux Mint</button>
+      <button type="button" role="tab" class="sTab" data-s="ubuntu" aria-selected="false">Ubuntu</button>
       <button type="button" role="tab" class="sTab" data-s="pfsense" aria-selected="false">pfSense</button>
     </div>
     <p class="small mute" style="margin:4px 0 10px">Environ 30 minutes. Tout se fait dans <b>Proxmox</b> :
@@ -588,46 +621,79 @@
     <p class="small mute m-web s-debian" style="margin:10px 0 0">Pour un compte sans accès au Shell du nœud ni droit d'envoyer des ISO. La VM doit avoir <b>Internet</b> pendant sa préparation.
       La console de la VM ne permet souvent pas de coller : tapez les commandes.</p>
     <ol class="tuto s-debian">
-      <li class="m-web">Il faut une ISO <b>Debian 13 netinst</b> sur un stockage du serveur (souvent déjà présente sur un stockage partagé). Vous la verrez à l'étape suivante, dans la liste « Image ISO ».</li>
+      <li class="m-web">Il faut une ISO <b class="d-iso"></b> sur un stockage du serveur (souvent déjà présente sur un stockage partagé). Vous la verrez à l'étape suivante, dans la liste « Image ISO ».</li>
       <li class="m-web">Bouton <b>Créer VM</b> (en haut à droite), case <b>Avancé</b> cochée. Onglet par onglet :
         <table class="tutotab">
-          <tr><td>Général</td><td>VM ID : un numéro libre <b>hors</b> de la plage <b class="mono m-plage"></b> ; nom <span class="mono">vmf-debian</span> ; pool <b class="mono m-pool"></b></td></tr>
-          <tr><td>Système d'exploitation</td><td>le stockage de l'ISO, puis l'ISO Debian 13 ; type Linux</td></tr>
+          <tr><td>Général</td><td>VM ID : un numéro libre <b>hors</b> de la plage <b class="mono m-plage"></b> ; nom <b class="mono d-name"></b> ; pool <b class="mono m-pool"></b></td></tr>
+          <tr><td>Système d'exploitation</td><td>le stockage de l'ISO, puis l'ISO ; type Linux</td></tr>
           <tr><td>Système</td><td>machine <b>q35</b>, BIOS <b>SeaBIOS</b> (pas d'EFI) ; cochez <b>Agent QEMU</b></td></tr>
-          <tr><td>Disques</td><td>bus <b>SATA</b>, stockage <b class="mono m-vmstore"></b>, 20 Go</td></tr>
-          <tr><td>Processeur, mémoire</td><td>2 cœurs, 2048 Mo</td></tr>
-          <tr><td>Réseau</td><td>un <b>pont qui donne Internet</b> à la VM (réseau de la box, ou VLAN prévu par l'établissement) ; modèle <b>Intel E1000</b></td></tr>
+          <tr><td>Disques</td><td>bus <b>SATA</b>, stockage <b class="mono m-vmstore"></b>, <span class="d-disk"></span> Go</td></tr>
+          <tr><td>Processeur, mémoire</td><td>2 cœurs, <span class="d-mem"></span> Mo</td></tr>
+          <tr><td>Réseau</td><td>un <b>pont qui donne Internet</b> à la VM (ex. le réseau de la box) ; modèle <b class="d-nic"></b></td></tr>
           <tr><td>Confirmation</td><td>cochez « Démarrer après création »</td></tr>
         </table></li>
-      <li class="m-shell">Dans Proxmox, mettez l'ISO <b>Debian 13 netinst</b> sur le stockage <b class="mono m-iso"></b> : stockage &gt; Images ISO &gt; « Télécharger depuis l'URL »
-        (adresse du fichier « amd64 » sur <span class="mono">debian.org/CD/netinst</span>). Notez son nom exact.</li>
+      <li class="m-shell">Dans Proxmox, mettez l'ISO <b class="d-iso"></b> sur le stockage <b class="mono m-iso"></b> : stockage &gt; Images ISO &gt; « Télécharger depuis l'URL »
+        (adresse du fichier pour PC 64 bits sur <span class="mono d-site"></span>). Notez son nom exact.</li>
       <li class="m-shell"><b>Shell du nœud</b> : créez la VM maîtresse. Choisissez un numéro libre <b>hors</b> de la plage réservée aux VM (ici 9001), et remplacez <span class="mono">NOM.iso</span> par le nom noté :
         <div class="cmd"><code class="m-create"></code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>qm start 9001</code><button type="button" class="act">Copier</button></div></li>
-      <li><b>Console de la VM</b> : installez Debian (« Install », sans interface graphique). Écran par écran :
+      <li data-d="debian debian-bureau"><b>Console de la VM</b> : installez Debian (« Install »). Écran par écran :
         <table class="tutotab">
           <tr><td>Langue, pays, clavier</td><td>Français, France, Français</td></tr>
-          <tr><td>Nom de machine</td><td><span class="mono">vmf-debian</span> (n'importe quel nom : chaque VM recevra le sien à sa création)</td></tr>
+          <tr><td>Nom de machine</td><td><span class="mono d-name"></span> (n'importe quel nom : chaque VM recevra le sien à sa création)</td></tr>
           <tr><td>Domaine</td><td><b>vide</b> : VM Factory met le domaine choisi dans « Créer une VM »</td></tr>
           <tr><td>Mot de passe du superutilisateur (root)</td><td><b>vide</b>, deux fois : root est alors désactivé et le compte ci-dessous peut utiliser <span class="mono">sudo</span></td></tr>
           <tr><td>Nom complet, puis identifiant du nouvel utilisateur</td><td><b class="mono m-user"></b> (les deux fois). Ce nom compte : c'est le compte que VM Factory renommera</td></tr>
           <tr><td>Mot de passe de ce compte</td><td><b>provisoire, de votre choix</b> : il sert seulement pendant cette préparation. Chaque VM reçoit le mot de passe tapé dans « Créer une VM ». Choisissez-en un que vous n'utilisez pas ailleurs : il reste dans le modèle</td></tr>
           <tr><td>Partitionnement</td><td><b>Manuel</b> : une seule partition ext4 montée sur <span class="mono">/</span>, sans swap ni LVM. À l'avertissement « aucun espace d'échange », répondez <b>Non</b> (ne pas revenir au partitionnement)</td></tr>
           <tr><td>Analyse d'un autre support, miroir</td><td>Non ; miroir France, <span class="mono">deb.debian.org</span>, sans mandataire</td></tr>
-          <tr><td>Logiciels</td><td>seulement <b>serveur SSH</b> et <b>utilitaires usuels du système</b> (décochez l'environnement de bureau)</td></tr>
+          <tr data-d="debian"><td>Logiciels</td><td>seulement <b>serveur SSH</b> et <b>utilitaires usuels du système</b> (décochez l'environnement de bureau)</td></tr>
+          <tr data-d="debian-bureau"><td>Logiciels</td><td><b>environnement de bureau Debian</b>, <b>un seul</b> bureau (Xfce : léger ; GNOME : plus complet, plus lourd), <b>serveur SSH</b> et <b>utilitaires usuels du système</b></td></tr>
           <tr><td>Programme de démarrage GRUB</td><td>Oui, sur le disque <span class="mono">/dev/sda</span></td></tr>
         </table>
         À la fin, la VM redémarre : connectez-vous avec <b class="mono m-user"></b> et le mot de passe provisoire.</li>
-      <li>Toujours dans la console, connecté avec ce compte :
-        <div class="cmd"><code>sudo apt install -y network-manager qemu-guest-agent cloud-guest-utils</code><button type="button" class="act">Copier</button></div>
-        <div class="cmd"><code>printf 'auto lo\niface lo inet loopback\n' | sudo tee /etc/network/interfaces</code><button type="button" class="act">Copier</button></div></li>
-      <li class="m-web">Toujours dans la console : téléchargez VM Factory depuis GitHub, vérifiez, puis préparez l'image (la VM s'éteint seule ; ne la redémarrez plus ensuite) :
+      <li data-d="alma"><b>Console de la VM</b> : installez AlmaLinux (« Install AlmaLinux »). Sur l'écran « Résumé de l'installation » :
+        <table class="tutotab">
+          <tr><td>Langue, clavier</td><td>Français, France (fr)</td></tr>
+          <tr><td>Sélection de logiciels</td><td><b>Installation minimale</b>, ou <b>Serveur avec GUI</b> pour un bureau (dans ce cas, nommez la VM <span class="mono">vmf-alma-bureau</span>, avec 4096 Mo)</td></tr>
+          <tr><td>Installation Destination</td><td>le disque, puis <b>Personnalisé</b> et « Terminé »</td></tr>
+          <tr><td>Partitionnement manuel</td><td>schéma <b>Partition standard</b> (pas LVM), puis « + » : point de montage <span class="mono">/</span>, capacité vide (tout le disque). Aucune autre partition, sauf <span class="mono">biosboot</span> de 1 Mio <b>si l'installateur la demande</b>. À l'avertissement sur le swap, cliquez encore sur « Terminé »</td></tr>
+          <tr><td>Réseau et nom d'hôte</td><td>activez la carte</td></tr>
+          <tr><td>Mot de passe root</td><td>laissez le compte root verrouillé</td></tr>
+          <tr><td>Création de l'utilisateur</td><td><b class="mono m-user"></b> (nom complet et nom d'utilisateur), cochez <b>Faire de cet utilisateur un administrateur</b>, mot de passe <b>provisoire</b> que vous n'utilisez pas ailleurs : il reste dans le modèle, chaque VM reçoit le sien</td></tr>
+        </table>
+        À la fin, redémarrez la VM et connectez-vous avec <b class="mono m-user"></b>.</li>
+      <li data-d="mint"><b>Console de la VM</b> : attendez le bureau d'essai, puis ouvrez l'icône « Install Linux Mint ». Écran par écran :
+        <table class="tutotab">
+          <tr><td>Langue, clavier</td><td>Français, Français</td></tr>
+          <tr><td>Codecs multimédias</td><td>facultatif</td></tr>
+          <tr><td>Type d'installation</td><td><b>Effacer le disque et installer</b>, sans fonction avancée (ni LVM, ni chiffrement)</td></tr>
+          <tr><td>Votre nom, puis nom d'utilisateur</td><td><b class="mono m-user"></b> (les deux fois). Ce nom compte : c'est le compte que VM Factory renommera</td></tr>
+          <tr><td>Mot de passe de ce compte</td><td><b>provisoire, de votre choix</b> : il sert seulement pendant cette préparation. Chaque VM reçoit le mot de passe tapé dans « Créer une VM ». Choisissez-en un que vous n'utilisez pas ailleurs : il reste dans le modèle</td></tr>
+          <tr><td>Ouverture de session</td><td>demander le mot de passe (pas d'ouverture automatique)</td></tr>
+        </table>
+        À la fin, redémarrez la VM et ouvrez une session avec <b class="mono m-user"></b>.</li>
+      <li data-d="ubuntu"><b>Console de la VM</b> : choisissez « Installer Ubuntu ». Écran par écran :
+        <table class="tutotab">
+          <tr><td>Langue, clavier</td><td>Français, Français</td></tr>
+          <tr><td>Applications</td><td>sélection par défaut</td></tr>
+          <tr><td>Type d'installation</td><td><b>Effacer le disque et installer</b>, sans fonction avancée (ni LVM, ni chiffrement)</td></tr>
+          <tr><td>Votre nom, puis nom d'utilisateur</td><td><b class="mono m-user"></b> (les deux fois). Ce nom compte : c'est le compte que VM Factory renommera</td></tr>
+          <tr><td>Mot de passe de ce compte</td><td><b>provisoire, de votre choix</b> : il sert seulement pendant cette préparation. Chaque VM reçoit le mot de passe tapé dans « Créer une VM ». Choisissez-en un que vous n'utilisez pas ailleurs : il reste dans le modèle</td></tr>
+          <tr><td>Ouverture de session</td><td>demander le mot de passe (pas d'ouverture automatique)</td></tr>
+        </table>
+        À la fin, redémarrez la VM et ouvrez une session avec <b class="mono m-user"></b>.</li>
+      <li><span data-d="debian">Toujours dans la console, connecté avec ce compte :</span><span data-d="alma debian-bureau mint ubuntu">Connecté avec ce compte, dans un terminal :</span>
+        <div class="cmd" data-d="debian"><code>sudo apt install -y network-manager qemu-guest-agent cloud-guest-utils</code><button type="button" class="act">Copier</button></div>
+        <div class="cmd" data-d="debian-bureau mint ubuntu"><code>sudo apt update</code><button type="button" class="act">Copier</button></div>
+        <div class="cmd" data-d="debian-bureau mint ubuntu"><code>sudo apt install -y qemu-guest-agent cloud-guest-utils openssh-server</code><button type="button" class="act">Copier</button></div>
+        <div class="cmd" data-d="alma"><code>sudo dnf install -y qemu-guest-agent cloud-utils-growpart wget tar</code><button type="button" class="act">Copier</button></div></li>
+      <li class="m-web">Toujours au même endroit : téléchargez VM Factory depuis GitHub, vérifiez, puis préparez l'image (la VM s'éteint seule ; ne la redémarrez plus ensuite) :
         <div class="cmd"><code class="m-wget"></code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>sudo bash /tmp/vm-factory-*/tools/model/preparer.sh --proxmox --verifier</code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>sudo bash /tmp/vm-factory-*/tools/model/preparer.sh --proxmox</code><button type="button" class="act">Copier</button></div></li>
       <li class="m-web">Dans l'interface web, VM éteinte : <b>Matériel</b> &gt; Lecteur CD/DVD &gt; Éditer &gt; « N'utiliser aucun média ». Puis clic droit sur la VM &gt; <b>Convertir en modèle</b>.
-        Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Son nom doit contenir <span class="mono">debian</span>, <span class="mono">ubuntu</span> ou
-        <span class="mono">alma</span> : VM Factory en déduit la famille de Linux.</li>
+        Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Gardez <b class="mono d-key"></b> dans son nom : VM Factory en déduit comment piloter ses VM.</li>
       <li class="m-shell">Envoyez le <b>CD d'outils</b> de VM Factory sur ce Proxmox (la page le fabrique) :
         <div class="row" style="justify-content:flex-start; margin:6px 0"><button class="btn main sm" type="button" id="mSendCD">Envoyer le CD d'outils</button><span class="small" id="mCDState"></span></div>
         puis, dans le <b>Shell du nœud</b>, mettez-le dans le lecteur de la VM :
@@ -639,8 +705,7 @@
       <li class="m-shell"><b>Shell du nœud</b> : videz le lecteur et transformez la VM en modèle :
         <div class="cmd"><code>qm set 9001 --ide2 none,media=cdrom</code><button type="button" class="act">Copier</button></div>
         <div class="cmd"><code>qm template 9001</code><button type="button" class="act">Copier</button></div>
-        Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Son nom doit contenir <span class="mono">debian</span>, <span class="mono">ubuntu</span> ou
-        <span class="mono">alma</span> : VM Factory en déduit la famille de Linux.</li>
+        Le modèle apparaît dans « Modèles » au rafraîchissement suivant. Gardez <b class="mono d-key"></b> dans son nom : VM Factory en déduit comment piloter ses VM.</li>
     </ol>
     <p class="small mute s-pfsense" style="margin:10px 0 0" hidden>Sans Shell sur le nœud ni envoi d'ISO. Le WAN de la VM doit avoir <b>Internet</b> pendant la préparation.
       La console de la VM ne permet souvent pas de coller : tapez les commandes.</p>
@@ -752,7 +817,7 @@ async function api(path, body) {
   if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch((VMF ? VMF.base : "") + path, opt);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(data.erreur || ("erreur " + r.status)); e.status = r.status; throw e; }
+  if (!r.ok) { const e = new Error(data.erreur || ("erreur " + r.status)); e.status = r.status; if (VMF && VMF.onError && r.status !== 401) VMF.onError(e.message); throw e; }
   return data;
 }
 
@@ -801,6 +866,16 @@ async function start() {
   }
 }
 let retryTimer = 0;
+// Bouton « Signaler un problème » du lanceur : contexte de cette page, et noms à masquer dans le rapport (public)
+if (VMF) VMF.report = () => {
+  const d = last || {}, s = d.serveur || {}, names = [];
+  for (const x of servers) names.push(x.id, x.nom, x.noeud);
+  for (const v of [...(d.vms || []), ...(d.autres || []), ...(d.hors_plage || []), ...(d.modeles || [])]) names.push(v.nom, v.pool);
+  for (const n of [...(d.reseaux || [])]) names.push(n.nom, n.pont);
+  names.push(s.nom, s.noeud, s.pool, s.pont, s.stockage_vm, s.stockage_iso, $("who").textContent, val("cDom"));
+  return { page: $("ver").textContent.replace(/^version /, ""), pve: d.version || "", droits: levelShort[R.niveau] || "", lecture: !!R.lecture_seule,
+    erreurs: (d.travaux || []).filter((j) => j.etat === "echec").map((j) => (stepNames[j.action] || j.action) + " : " + j.message), noms: names.filter(Boolean) };
+};
 
 $("firstForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -989,7 +1064,7 @@ async function refresh() {
   $("gSto").textContent = s ? gib(s.used) + " / " + gib(s.total) : "—";
   $("bSto").style.width = s ? pct(s.used, s.total) + "%" : "0";
   $("sSto").textContent = s ? s.name + " · " + s.type + (s.type === "lvmthin" || s.type === "zfspool" ? " · clones liés possibles" : "") : "";
-  $("gVM").textContent = d.vms.length + " VM · " + d.modeles.length + " modèle" + (d.modeles.length > 1 ? "s" : "");
+  $("gVM").textContent = d.vms.filter((v) => !v.hors_pool).length + " VM · " + d.modeles.length + " modèle" + (d.modeles.length > 1 ? "s" : "");
   $("bVM").style.width = Math.min(100, d.vms.length) + "%";
   $("sVM").textContent = "plage " + d.serveur.plage;
 
@@ -1056,15 +1131,55 @@ function suggestName(d) {
   $("cName").placeholder = isPfModel() ? sugPf : sugVM; domainHint();
 }
 
+// Suppression d'une VM hors du pool : trois clics en 5 secondes (le bouton se remplit à chaque clic), puis une fenêtre
+let unlock = { vmid: 0, n: 0, until: 0 };
+function unlockClick(v) {
+  const n = (unlock.vmid === v.vmid && Date.now() < unlock.until ? unlock.n : 0) + 1;
+  if (n < 3) {
+    unlock = { vmid: v.vmid, n, until: Date.now() + 5000 };
+    renderVMs(last); setTimeout(() => last && renderVMs(last), 5100);
+    return;
+  }
+  unlock = { vmid: 0, n: 0, until: 0 }; renderVMs(last);
+  $("udName").textContent = v.nom + " (" + v.vmid + ")"; $("udErr").textContent = ""; $("udGo").disabled = false;
+  $("udDlg").dataset.vmid = v.vmid; $("udDlg").showModal(); $("udNo").focus();
+}
+$("udNo").addEventListener("click", () => $("udDlg").close());
+$("udGo").addEventListener("click", async () => {
+  $("udGo").disabled = true;
+  try { await api("/api/serveurs/suppression", { srv: current.id, vmid: Number($("udDlg").dataset.vmid), activer: true }); $("udDlg").close(); refresh(); }
+  catch (e) { $("udErr").textContent = e.message; $("udGo").disabled = false; }
+});
+function relockBtn(v) {
+  const b = el("button", { type: "button", class: "tagpool", title: "Bloquer de nouveau la suppression de cette VM" }, "suppression activée · bloquer");
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("/api/serveurs/suppression", { srv: current.id, vmid: v.vmid, activer: false }); } catch (e) { notice = { text: e.message, until: Date.now() + 15000 }; }
+    refresh();
+  });
+  return b;
+}
+// Création groupée : retire de la file les créations pas encore commencées (id 0 : toutes)
+function cancelBtn(id, text) {
+  const b = el("button", { type: "button", class: "act cancel" }, text);
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await api("/api/vm/annuler", { srv: current.id, id }); } catch (e) { notice = { text: e.message, until: Date.now() + 15000 }; }
+    refresh();
+  });
+  return b;
+}
 function renderVMs(d) {
   suggestName(d);
   const box = $("vmList"); box.replaceChildren();
   const running = d.travaux.filter((j) => j.etat === "en_cours");
   const jobOf = (vmid) => running.find((j) => j.vmid === vmid);
-  const nameCell = (nom, id) => el("div", { class: "c-name" }, el("div", { style: "font-weight:600;overflow-wrap:anywhere" }, nom), el("div", { class: "mono small mute" }, id));
+  const nameCell = (nom, id, tag) => el("div", { class: "c-name" }, el("div", { style: "font-weight:600;overflow-wrap:anywhere" }, nom), el("div", { class: "mono small mute" }, id), ...(tag ? [tag] : []));
   // Créations en cours dont la VM n'est pas encore dans la liste : une ligne provisoire
-  const pending = running.filter((j) => j.action === "creer" && !d.vms.some((v) => v.vmid === j.vmid));
-  for (const j of pending) box.append(el("div", { class: "vm", role: "listitem" }, nameCell(j.nom, j.vmid ? String(j.vmid) : "…"), el("div", { class: "c-state" }, stateCell("", "", j))));
+  const pending = running.filter((j) => j.action === "creer" && !d.vms.some((v) => v.vmid === j.vmid)).sort((a, b) => a.id - b.id);
+  for (const j of pending) box.append(el("div", { class: "vm", role: "listitem" }, nameCell(j.nom, j.vmid ? String(j.vmid) : "…"), el("div", { class: "c-state" }, stateCell("", "", j)),
+    ...(j.attend ? [el("div", { class: "acts" }, cancelBtn(j.id, "Annuler"))] : [])));
+  if (pending.filter((j) => j.attend).length > 1) box.append(el("div", { class: "row", style: "justify-content:flex-end; padding:8px 0" }, cancelBtn(0, "Annuler toutes les créations en attente")));
   if (!d.vms.length && !pending.length) box.append(el("div", { class: "vm empty" }, "Aucune VM dans le pool pour l'instant."));
   for (const v of d.vms) {
     const on = v.etat === "running";
@@ -1077,23 +1192,34 @@ function renderVMs(d) {
     const isArmed = armed.vmid === v.vmid && Date.now() < armed.until;
     const del = el("button", { type: "button", class: "act danger" + (isArmed ? " armed" : ""), title: isArmed ? "Cliquez encore pour supprimer définitivement" : "Supprimer la VM (confirmation demandée)" }, isArmed ? "Confirmer ?" : "Supprimer");
     del.disabled = busy && !creating;
+    // VM hors du pool : suppression bloquée ; trois clics ouvrent la fenêtre qui permet de l'activer pour cette VM
+    if (v.hors_pool) del.dataset.out = "1";
+    const blocked = v.hors_pool && !v.suppression;
+    if (blocked) {
+      const n = unlock.vmid === v.vmid && Date.now() < unlock.until ? unlock.n : 0;
+      del.className = "act danger locked3" + (n ? " s" + n : "");
+      del.textContent = n === 0 ? "🔒 Supprimer" : n === 1 ? "Encore 2 clics" : "Encore 1 clic";
+      del.title = "Suppression bloquée : cette VM ne vient pas de VM Factory. Trois clics pour demander à l'activer.";
+    }
     del.addEventListener("click", () => {
+      if (blocked) return unlockClick(v);
       if (armed.vmid === v.vmid && Date.now() < armed.until) { armed = { vmid: 0, until: 0 }; return act(v, "supprimer"); }
       armed = { vmid: v.vmid, until: Date.now() + 6000 }; renderVMs(last); setTimeout(() => last && renderVMs(last), 6100);
     });
     const cons = el("a", { class: "act", href: consoleURL(d, v), target: "_blank", rel: "noopener noreferrer", title: "Console dans l'interface de Proxmox (connexion Proxmox demandée)" }, "Console");
     box.append(el("div", { class: "vm", role: "listitem" },
-      nameCell(v.nom, String(v.vmid)),
+      nameCell(v.nom, String(v.vmid), v.hors_pool ? el("div", {}, el("span", { class: "tagpool out" }, "hors pool" + (v.pool ? " · " + v.pool : "")), ...(v.suppression ? [relockBtn(v)] : [])) : null),
       el("div", { class: "c-state" }, stateCell(on ? "Allumée" : "Éteinte", on ? "on" : "", job)),
       el("div", { class: "c-ip mono" }, (v.ips && v.ips.length) ? v.ips.join(", ") : (on && !job ? "en attente…" : "—")),
       el("div", { class: "acts" }, ...(v.adoptee ? [adoptBtn(v, false)] : []), snapBtn(v), cons, power, del)));
   }
-  renderOutside(d);
+  renderOutside(d); renderOthers(d);
   // Droits action par action (lus dans la même réponse de Proxmox) : seul ce que le jeton ne peut pas faire est grisé
   for (const b of box.querySelectorAll("button.act")) {
-    if (b.classList.contains("snap")) continue; // consultation toujours possible ; actions grisées dans la fenêtre
+    if (b.classList.contains("snap") || b.classList.contains("cancel")) continue; // consultation toujours possible ; actions grisées dans la fenêtre
     const del = b.classList.contains("danger");
-    if (del ? !R.suppression : !R.marche) lockButton(b, needFor(del ? "VM.Allocate" : "VM.PowerMgmt"));
+    if (del && b.dataset.out && (R.lecture_seule || !R.toutes)) lockButton(b, R.lecture_seule ? NEED_RO : "Pour supprimer cette VM, il faut le niveau « Gestion de toutes les VM du Proxmox » (bouton « Droits » en haut à droite).");
+    else if (del ? !R.suppression : !R.marche) lockButton(b, needFor(del ? "VM.Allocate" : "VM.PowerMgmt"));
   }
 }
 
@@ -1370,11 +1496,11 @@ function renderModels(models) {
   for (const m of models) {
     mo.append(el("div", { class: "line" }, el("span", {}, el("span", { class: "mono mute", style: "margin-right:10px" }, String(m.vmid)), m.nom,
       ...(m.pool ? [el("span", { class: "small mute", style: "margin-left:8px" }, "pool " + m.pool)] : [])),
-      el("span", { class: "small mute" }, m.indisponible ? "non pris en charge" : m.famille)));
+      el("span", { class: "small mute" }, m.indisponible ? "non pris en charge" : modelKind(m))));
     const pfTaken = false; // plusieurs pfSense permis
     const o = el("option", { value: String(m.vmid) }, m.nom + " (" + m.vmid + ")" + (m.pool ? " · pool " + m.pool : "") +
       (m.indisponible ? " — " + m.indisponible : pfTaken ? " — un pfSense existe déjà sur ce serveur" : ""));
-    o.dataset.famille = m.famille || "";
+    o.dataset.famille = m.famille || ""; o.dataset.bureau = m.bureau ? "1" : "";
     if (m.indisponible || pfTaken) o.disabled = true;
     sel.append(o);
   }
@@ -1383,17 +1509,23 @@ function renderModels(models) {
     const ok = [...sel.options].filter((o) => !o.disabled);
     const first = ok.find((o) => o.dataset.famille !== "pfsense") || ok[0];
     if (first) sel.value = first.value;
+    modelDefaults();
   }
   pfMode();
 }
 
 // --- pfSense : le formulaire « Créer une VM » devient « Installer pfSense » quand le modèle choisi est un pfSense ---
+const modelKind = (m) => m.famille + (m.bureau ? " · bureau" : "");
+const isDesktop = () => { const o = $("cModel").selectedOptions[0]; return !!o && !!o.dataset.bureau; };
+// ressources proposées selon le modèle (un bureau a besoin de plus de mémoire)
+function modelDefaults() { $("cCpu").value = isPfModel() || isDesktop() ? 2 : 1; $("cMem").value = isDesktop() ? 4 : 1; }
 const isPfModel = () => { const o = $("cModel").selectedOptions[0]; return !!o && o.dataset.famille === "pfsense"; };
 let pfFor = "";
 function pfMode() {
   const pf = isPfModel();
   $("pfBox").hidden = !pf; $("cUserWrap").hidden = pf; $("cNetWrap").hidden = pf;
   if (pf) $("cAddrRow").hidden = true;
+  $("cCountWrap").hidden = pf;
   $("cPwLabel").textContent = pf ? "Mot de passe du compte « admin » de pfSense (choisi par vous)" : "Mot de passe de ce compte (choisi par vous, aucun mot de passe par défaut)";
   $("cName").placeholder = pf ? sugPf : sugVM; domainHint();
   $("cGo").textContent = pf ? "Installer pfSense" : "Créer la VM";
@@ -1552,11 +1684,7 @@ function dhProblem(em, cidr, ipv, mode, rng, relay) {
 // dhMix : pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps (sur des cartes différentes)
 const dhMix = (modes) => (modes.includes("serveur") && modes.includes("relais")
   ? "pfSense n'accepte pas son serveur DHCP et le relais DHCP en même temps : choisissez l'un ou l'autre." : "");
-$("cModel").addEventListener("change", () => { // ressources proposées selon le système du modèle
-  const pf = isPfModel();
-  $("cCpu").value = pf ? 2 : 1; $("cMem").value = 1; updateInfo();
-  pfMode();
-});
+$("cModel").addEventListener("change", () => { modelDefaults(); pfMode(); updateInfo(); });
 
 // Pools de modèles : cases à cocher (pools où un modèle est visible + ceux déjà choisis) ; enregistré au clic
 let mpKey = "";
@@ -1591,9 +1719,35 @@ function renderTasks(tasks) {
 }
 
 // Ligne d'information sous le formulaire : mémoire demandée face à la mémoire libre du Proxmox.
+const vmCount = () => (isPfModel() ? 1 : Math.min(20, Math.max(1, Math.floor(Number($("cCount").value)) || 1)));
+// Noms d'une création groupée, comme les calcule le serveur : « web » → web-1, web-2 ; « srv04 » → srv04, srv05 ; noms pris sautés
+function groupNames(base, n) {
+  const taken = new Set(((last && last.vms) || []).map((v) => v.nom));
+  for (const j of (last && last.travaux) || []) if (j.action === "creer" && j.etat === "en_cours") taken.add(j.nom);
+  const m = /^(.*?)(\d+)$/.exec(base);
+  const prefix = m ? m[1] : base + "-", width = m ? m[2].length : 1, out = [];
+  for (let k = m ? Number(m[2]) : 1; out.length < n; k++) {
+    const name = prefix + String(k).padStart(width, "0");
+    if (name.length > 15) break;
+    if (!taken.has("vmf-" + name)) out.push(name);
+  }
+  return out;
+}
+function countInfo() {
+  const n = vmCount(), p = $("cNames");
+  p.hidden = n < 2;
+  $("cIPText").textContent = n > 1 ? "Première adresse IP (les suivantes : les prochaines libres)" : "Adresse IP";
+  if (!isPfModel()) $("cGo").textContent = n > 1 ? "Créer les " + n + " VM" : "Créer la VM";
+  if (n < 2) return;
+  const names = groupNames(val("cName").toLowerCase(), n);
+  p.textContent = names.length < n ? "Nom trop long une fois numéroté : 15 caractères au plus."
+    : "Noms : " + (n > 4 ? names.slice(0, 2).join(", ") + " … " + names[n - 1] : names.join(", ")) + ". Trois créations à la fois, les autres attendent leur tour.";
+}
+for (const id of ["cCount", "cName"]) $(id).addEventListener("input", () => updateInfo());
 function updateInfo() {
+  countInfo(); domainHint();
   const n = last && last.noeud;
-  const mem = Number($("cMem").value) || 0;
+  const mem = (Number($("cMem").value) || 0) * vmCount();
   if (!n) { $("cInfo").textContent = ""; return; }
   const free = (n.memTotal - n.memUsed) / 1073741824;
   $("cInfo").textContent = "Clone lié · mémoire vive : " + mem + " Go demandés, " + free.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " Go libres sur le nœud" + (mem > free ? " — attention, pas assez de mémoire vive libre" : "");
@@ -1618,15 +1772,15 @@ $("createForm").addEventListener("submit", async (ev) => {
       const br = r.querySelector(".pfBr").value.trim(), nm = r.querySelector(".pfName").value.trim(), known = netList.find((x) => x.pont === br);
       if (br && nm !== ((known && known.nom) || "")) await api("/api/serveurs/reseaux", { srv: current.id, pont: br, nom: nm });
     }
-    await api("/api/vm/creer", { srv: current.id, modele: Number($("cModel").value), nom: val("cName"),
+    await api("/api/vm/creer", { srv: current.id, modele: Number($("cModel").value), nom: val("cName"), nombre: vmCount(),
       cpu: Number($("cCpu").value), memoire: Number($("cMem").value), compte: val("cUser"), domaine: val("cDom"), motDePasse: $("cPw").value,
       ...(isPfModel() ? pfPayload() : { reseau: $("cNet").value, passerelle: $("cNet").value ? $("cGw").value : "", adresse: $("cNet").value ? $("cAddr").value : "", ip: $("cAddr").value === "fixe" ? val("cIP") : "" }) });
     saveDomain();
     if (isPfModel()) { pfFor = ""; } // pfSense créé : formulaire remis à zéro pour le suivant
-    $("cName").value = ""; $("cPw").value = ""; $("cPw").type = "password"; $("cShow").textContent = "Afficher";
+    $("cName").value = ""; $("cCount").value = 1; $("cPw").value = ""; $("cPw").type = "password"; $("cShow").textContent = "Afficher";
     refresh();
   } catch (e) { err.hidden = false; err.textContent = e.message; }
-  finally { checkIP(); }
+  finally { checkIP(); updateInfo(); }
 });
 
 // Domaine : obligatoire, choisi par l'utilisateur, .internal fortement recommandé ; retenu par serveur dans ce navigateur.
@@ -1635,8 +1789,8 @@ function saveDomain() { try { localStorage.setItem(domKey(), val("cDom").toLower
 function loadDomain() { let v = ""; try { v = localStorage.getItem(domKey()) || ""; } catch (e) { /* stockage indisponible */ } $("cDom").value = ""; $("cDom").placeholder = v || "vmf.internal"; domainHint(); }
 function domainHint() {
   const d = val("cDom").toLowerCase().replace(/\.$/, ""), h = $("cDomHint");
-  $("cFqdn").textContent = val("cName").toLowerCase() + "." + (d || "domaine");
-  if (!d) { h.textContent = "Choisissez un domaine en .internal (ex. maison.internal) : extension réservée par l'ICANN aux réseaux privés."; h.style.color = "var(--sub)"; }
+  $("cFqdn").textContent = (vmCount() > 1 ? groupNames(val("cName").toLowerCase(), 1)[0] : val("cName").toLowerCase()) + "." + (d || "domaine");
+  if (!d) { h.textContent = "Choisissez un domaine en .internal (ex. vmf.internal) : extension réservée par l'ICANN aux réseaux privés."; h.style.color = "var(--sub)"; }
   else if (/\.local$/.test(d)) { h.textContent = "Déconseillé : .local est réservé à la découverte automatique (mDNS, Bonjour/Avahi) et provoque des conflits de noms. Préférez .internal."; h.style.color = "var(--bad)"; }
   else if (!/\.internal$/.test(d)) { h.textContent = "Fortement recommandé : un domaine en .internal. Un autre domaine peut exister sur Internet, ou être acheté un jour par quelqu'un d'autre."; h.style.color = "var(--warn)"; }
   else { h.textContent = "✓ .internal : réservé aux réseaux privés, il ne sera jamais un vrai domaine sur Internet."; h.style.color = "#9BE3B0"; }
@@ -1711,7 +1865,7 @@ async function loadMaj() {
 function majStatus(v) {
   const i = v.info, st = el("div", { class: "st" });
   if (!i) { st.append(v.etat === "running" ? "jamais vérifiée" : "jamais vérifiée (éteinte)"); return st; }
-  if (i.sans_apt) { st.append(el("span", { class: "warn" }, "pas d'apt-get : non prise en charge")); return st; }
+  if (i.sans_apt) { st.append(el("span", { class: "warn" }, "ni apt ni dnf : non prise en charge")); return st; }
   const n = (i.paquets || []).length;
   st.append(n ? el("b", {}, n + " mise" + (n > 1 ? "s" : "") + " à jour en attente")
     : i.avertissement ? el("span", { class: "warn" }, "non vérifiable") : el("span", { class: "good" }, "à jour"));
@@ -1889,9 +2043,6 @@ function openModelTuto() {
   $("mSrv").textContent = sv.nom || "";
   for (const e of ROOT.querySelectorAll(".m-iso")) e.textContent = sv.stockage_iso || "local";
   for (const e of ROOT.querySelectorAll(".m-user")) e.textContent = "user"; // compte par défaut de preparer.sh
-  ROOT.querySelector(".m-create").textContent = "qm create 9001 --name vmf-debian --machine q35 --ostype l26 --cores 2 --memory 2048 --sata0 " +
-    (sv.stockage_vm || "local-lvm") + ":20 --net0 e1000,bridge=" + (sv.pont || "vmbr0") + " --ide2 " + (sv.stockage_iso || "local") +
-    ":iso/NOM.iso,media=cdrom --boot \"order=sata0;ide2\" --agent 1 --pool " + (sv.pool || "vmfactory");
   ROOT.querySelector(".m-cd").textContent = "qm set 9001 --ide2 " + (sv.stockage_iso || "local") + ":iso/vmf-model-tools.iso,media=cdrom";
   for (const e of ROOT.querySelectorAll(".m-plage")) e.textContent = sv.plage || "";
   for (const e of ROOT.querySelectorAll(".m-pool")) e.textContent = sv.pool || "vmfactory";
@@ -1908,12 +2059,28 @@ function openModelTuto() {
 // Archive du code source sur GitHub (méthode sans Shell : la VM la télécharge elle-même)
 const SRC_ARCHIVE = "https://github.com/vmfactory-project/vm-factory/archive/v2.tar.gz";
 const RAW_BASE = "https://raw.githubusercontent.com/vmfactory-project/vm-factory/v2"; // fichiers seuls (pfSense)
-// modelSys : tutoriel Debian (deux méthodes) ou pfSense (sans Shell seulement)
+// DISTROS : ce qui change d'un Linux à l'autre dans le tutoriel. modelSys : Linux (deux méthodes) ou pfSense (sans Shell seulement)
+const DISTROS = {
+  "debian": { iso: "Debian 13 netinst", site: "debian.org/CD/netinst", mem: 2048, disk: 20, key: "debian" },
+  "debian-bureau": { iso: "Debian 13 netinst", site: "debian.org/CD/netinst", mem: 4096, disk: 32, key: "debian-bureau" },
+  "alma": { iso: "AlmaLinux 9 (boot ou minimal)", site: "almalinux.org/get-almalinux", mem: 2048, disk: 32, key: "alma", virtio: true },
+  "mint": { iso: "Linux Mint 22", site: "linuxmint.com/download.php", mem: 4096, disk: 32, key: "mint" },
+  "ubuntu": { iso: "Ubuntu Desktop 24.04 LTS", site: "ubuntu.com/download/desktop", mem: 4096, disk: 32, key: "ubuntu-bureau" },
+};
+function modelDistro(sys) {
+  const d = DISTROS[sys], sv = (last && last.serveur) || {}, set = (c, t) => { for (const e of ROOT.querySelectorAll(c)) e.textContent = t; };
+  for (const e of $("modelDlg").querySelectorAll("[data-d]")) e.hidden = !e.dataset.d.split(" ").includes(sys);
+  set(".d-iso", d.iso); set(".d-site", d.site); set(".d-name", "vmf-" + d.key); set(".d-key", d.key); set(".d-mem", String(d.mem)); set(".d-disk", String(d.disk));
+  set(".d-nic", d.virtio ? "VirtIO" : "Intel E1000");
+  ROOT.querySelector(".m-create").textContent = "qm create 9001 --name vmf-" + d.key + " --machine q35 --ostype l26 --cores 2 --memory " + d.mem + " --sata0 " +
+    (sv.stockage_vm || "local-lvm") + ":" + d.disk + " --net0 " + (d.virtio ? "virtio" : "e1000") + ",bridge=" + (sv.pont || "vmbr0") + " --ide2 " + (sv.stockage_iso || "local") +
+    ":iso/NOM.iso,media=cdrom --boot \"order=sata0;ide2\" --agent 1 --pool " + (sv.pool || "vmfactory");
+}
 function modelSys(sys) {
   for (const t of ROOT.querySelectorAll(".sTab")) t.setAttribute("aria-selected", String(t.dataset.s === sys));
-  for (const e of ROOT.querySelectorAll(".s-debian")) e.hidden = sys !== "debian";
+  for (const e of ROOT.querySelectorAll(".s-debian")) e.hidden = sys === "pfsense";
   for (const e of ROOT.querySelectorAll(".s-pfsense")) e.hidden = sys !== "pfsense";
-  if (sys === "debian") modelTab(ROOT.querySelector('.mTab[aria-selected="true"]').dataset.m);
+  if (sys !== "pfsense") { modelDistro(sys); modelTab(ROOT.querySelector('.mTab[aria-selected="true"]').dataset.m); }
 }
 for (const t of ROOT.querySelectorAll(".sTab")) t.addEventListener("click", () => modelSys(t.dataset.s));
 function modelTab(m) {
@@ -2156,7 +2323,7 @@ const LEVELS = [
   { id: "audit", t: "Audit", d: "Lecture seule de tout le serveur : tableau de bord et audit. Ne modifie rien.",
     fixed: "Obligatoire : VM Factory doit pouvoir lire le serveur pour afficher le tableau de bord et l'audit." },
   { id: "vmfactory", t: "Création et gestion des VM de VM Factory", d: "Créer, démarrer, arrêter, supprimer, sauvegarder et mettre à jour les VM de VM Factory (pool) — mettre à jour donne les droits root dans ces VM." },
-  { id: "toutes", t: "Gestion de toutes les VM du Proxmox", d: "Les mêmes droits sur toutes les VM et tous les stockages du serveur, même celles qui ne viennent pas de VM Factory (ex. sauvegarder n'importe quelle VM)." },
+  { id: "toutes", t: "Gestion de toutes les VM du Proxmox", d: "Les mêmes droits sur toutes les VM et tous les stockages du serveur, même celles qui ne viennent pas de VM Factory : vous choisissez ensuite celles à lui confier (cadre « Autres VM de ce nœud »)." },
   { id: "root", t: "Root : droits complets", d: "Tous les droits sur tout Proxmox (rôle Administrator)." },
 ];
 const levelShort = { audit: "Audit", vmfactory: "VM de VM Factory", toutes: "Toutes les VM", root: "Root" };
@@ -2213,6 +2380,20 @@ function renderOutside(d) {
     el("span", { class: "nm" }, v.nom), stateCell(v.etat === "running" ? "Allumée" : "Éteinte", v.etat === "running" ? "on" : "", null), adoptBtn(v, true))));
   const [a, b] = (d.serveur.plage || "").split("–");
   if (!$("plMin").dataset.edit) { $("plMin").value = a || ""; $("plMax").value = b || ""; }
+}
+// Cadre « Autres VM de ce nœud » : hors du pool de VM Factory. « Adopter » les confie à VM Factory sans rien changer dans Proxmox.
+function renderOthers(d) {
+  const o = d.autres || [], can = !!R.toutes && !R.lecture_seule;
+  $("othCard").hidden = !o.length; fixBas();
+  $("othN").textContent = o.length + " VM hors du pool " + d.serveur.pool;
+  $("othHelp").textContent = "Elles ne viennent pas de VM Factory, qui les montre sans y toucher. « Adopter » ajoute une VM à « Mes VM » pour l'arrêter, la démarrer, la mettre à jour ou gérer ses instantanés ; rien ne change dans Proxmox, et sa suppression reste bloquée tant que vous ne l'activez pas.";
+  $("othWhy").hidden = can;
+  $("othWhy").textContent = R.lecture_seule ? "Ce serveur est en lecture seule : aucune VM ne peut être adoptée." : "Pour adopter une VM, il faut le niveau « Gestion de toutes les VM du Proxmox » (bouton « Droits » en haut à droite).";
+  $("othList").replaceChildren(...o.map((v) => {
+    const b = adoptBtn(v, true); if (!can) b.disabled = true;
+    return el("div", { class: "orow", role: "listitem" }, el("span", { class: "mono" }, String(v.vmid)), el("span", { class: "nm" }, v.nom),
+      el("span", { class: "tagpool" }, v.pool ? "pool " + v.pool : "sans pool"), stateCell(v.etat === "running" ? "Allumée" : "Éteinte", v.etat === "running" ? "on" : "", null), b);
+  }));
 }
 // Adopter (confier une VM hors de la plage à VM Factory, comme en mode local) ou la rendre.
 function adoptBtn(v, on) {

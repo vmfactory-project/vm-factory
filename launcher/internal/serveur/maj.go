@@ -101,7 +101,7 @@ func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, _ string) {
 	busy, creating := s.Jobs.Busy(p.ID), s.Jobs.creating(p.ID)
 	vms := []majVM{}
 	for _, g := range guests {
-		if g.Pool != cfg.Pool || g.Template == 1 || !cfg.InScope(g.VMID) || !p.Client.OnNode(g) || isPfSense(cfg, g.VMID) || creating[g.VMID] {
+		if !cfg.Manages(g) || !p.Client.OnNode(g) || isPfSense(cfg, g.VMID) || creating[g.VMID] {
 			continue
 		}
 		v := majVM{VMID: g.VMID, Name: g.Name, Status: g.Status, Busy: busy[g.VMID]}
@@ -184,7 +184,7 @@ func (s *Server) updatesAction(w http.ResponseWriter, r *http.Request, account s
 					return "", err
 				}
 			}
-			step("recherche des mises à jour (apt-get update)")
+			step("recherche des mises à jour")
 			info, err := mc.CheckUpdates(f.VMID)
 			if started {
 				step("arrêt de la VM (rallumée pour la vérification)")
@@ -307,7 +307,7 @@ func (s *Server) waitAgent(c *pve.Client, vmid int) error {
 
 func describe(i pve.UpdateInfo, none string) string {
 	if i.NoApt {
-		return "pas d'apt-get dans cette VM (pfSense, Windows…) : non prise en charge"
+		return "ni apt ni dnf dans cette VM (pfSense, Windows…) : non prise en charge"
 	}
 	msg := none
 	if i.Warning != "" && len(i.Packages) == 0 { // dépôts injoignables : rien ne dit qu'elle est à jour

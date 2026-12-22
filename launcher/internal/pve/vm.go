@@ -30,6 +30,7 @@ type Guest struct {
 	Pool     string `json:"pool"`
 	Status   string `json:"status"`
 	Template int    `json:"template"` // 1 = modèle
+	Type     string `json:"type"`     // qemu (VM) ou lxc (conteneur)
 }
 
 // Version : version de Proxmox VE (sert aussi à vérifier le jeton et l'empreinte).
@@ -82,6 +83,10 @@ func (c *Client) Guest(vmid int) (Guest, error) {
 	return Guest{}, fmt.Errorf("VM %d introuvable (ou invisible pour le jeton : est-elle dans le pool %q ?)", vmid, c.cfg.Pool)
 }
 
+// ErrOutPool : une VM adoptée hors du pool ne vient pas de VM Factory : sa suppression est bloquée tant que l'utilisateur
+// ne l'a pas activée pour elle.
+var ErrOutPool = errors.New("cette VM est hors du pool de VM Factory : sa suppression est bloquée tant que vous ne l'avez pas activée")
+
 // Template vérifie que vmid est bien un modèle du pool de VM Factory.
 func (c *Client) Template(vmid int) (Guest, error) {
 	g, err := c.Guest(vmid)
@@ -103,7 +108,8 @@ func (c *Client) Template(vmid int) (Guest, error) {
 	return g, nil
 }
 
-// owned : garde-fou. VM Factory n'agit QUE sur ses propres VM : dans le pool ET dans la plage de numéros réservée.
+// owned : garde-fou. VM Factory n'agit QUE sur ses propres VM (dans le pool ET dans la plage de numéros réservée) et sur
+// celles que l'utilisateur lui a confiées une à une (« Adopter »).
 func (c *Client) owned(vmid int) (Guest, error) {
 	if !c.cfg.InScope(vmid) {
 		return Guest{}, fmt.Errorf("refusé : la VM %d est hors de la plage réservée à VM Factory (%d-%d) et n'a pas été adoptée", vmid, c.cfg.VMIDMin, c.cfg.VMIDMax)
@@ -112,8 +118,8 @@ func (c *Client) owned(vmid int) (Guest, error) {
 	if err != nil {
 		return g, err
 	}
-	if g.Pool != c.cfg.Pool || g.Template == 1 {
-		return g, fmt.Errorf("refusé : la VM %d (%s) n'est pas une VM du pool %q", vmid, g.Name, c.cfg.Pool)
+	if !c.cfg.Manages(g) {
+		return g, fmt.Errorf("refusé : la VM %d (%s) n'est pas une VM du pool %q et n'a pas été adoptée", vmid, g.Name, c.cfg.Pool)
 	}
 	if !c.OnNode(g) {
 		return g, fmt.Errorf("refusé : la VM %d (%s) est sur le nœud %s, pas sur %s", vmid, g.Name, g.Node, c.cfg.Node)
@@ -265,6 +271,9 @@ func (c *Client) Destroy(vmid int) error {
 	g, err := c.owned(vmid)
 	if err != nil {
 		return err
+	}
+	if !c.cfg.CanDelete(g) {
+		return ErrOutPool
 	}
 	if c.liveStatus(vmid, g.Status) != "stopped" { // état en direct : la liste générale peut avoir 10 s de retard
 		if err := c.do(http.MethodPost, c.qemu(vmid)+"/status/stop", nil, shortTimeout); err != nil {

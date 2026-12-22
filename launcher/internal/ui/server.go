@@ -220,7 +220,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"catalog": s.Env.CurrentCatalog(), "hypervisors": hyps, "labs": labs,
-		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "relais": s.relayConfigured(), "px_via": proxmoxVia(s.Env.DataDir), "px_busy": s.proxmoxBusy(), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
+		"envs": envs, "old_labs": old, "server": s.sourceLabel(), "proxmox": proxmoxURL(s.Env.DataDir), "relais": s.relayConfigured(), "px_via": proxmoxVia(s.Env.DataDir), "release": serveur.PageVersion, "px_busy": s.proxmoxBusy(), "busy": s.busy(), "job": s.runningJob(), "host": hostinfo.Get(),
 		"cache": s.Env.Cache(), "offline": s.Env.Offline(), "vmware": vmwStatus,
 		// bandeau « nouvelle version du lanceur » quand le serveur en publie une plus récente
 		"launcher": map[string]string{"version": s.Version, "latest": s.Env.CurrentCatalog().Launcher.Version}})

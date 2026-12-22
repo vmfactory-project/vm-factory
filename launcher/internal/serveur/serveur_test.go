@@ -417,9 +417,14 @@ func TestCreateAndActions(t *testing.T) {
 }
 
 func TestFamily(t *testing.T) {
-	for name, want := range map[string]string{"vmf-debian": "debian", "vmf-alma9": "redhat", "vmf-ubuntu-24": "ubuntu", "vmf-modele-pfsense": "pfsense"} {
+	for name, want := range map[string]string{"vmf-debian": "debian", "vmf-alma9": "redhat", "vmf-ubuntu-24": "ubuntu", "vmf-mint": "ubuntu", "vmf-debian-bureau": "debian", "vmf-modele-pfsense": "pfsense"} {
 		if got, err := Family(name); err != nil || got != want {
 			t.Errorf("%s : %q %v", name, got, err)
+		}
+	}
+	for name, want := range map[string]bool{"vmf-debian": false, "vmf-alma": false, "vmf-debian-bureau": true, "vmf-mint": true, "vmf-debian-gui": true, "vmf-ubuntu-bureau": true, "vmf-guides": false} {
+		if Desktop(name) != want {
+			t.Errorf("%s : bureau = %v", name, !want)
 		}
 	}
 	for _, name := range []string{"vmf-opnsense", "vmf-win2025"} {
@@ -802,7 +807,7 @@ func TestUpdates(t *testing.T) {
 	if !s.Servers[0].Client.Config().InScope(8000) {
 		t.Fatal("VM adoptée hors du périmètre")
 	}
-	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":100,"adopter":true}`); w.Code != 400 {
+	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":100,"adopter":true}`); w.Code != 403 {
 		t.Fatalf("VM hors pool adoptée : %d", w.Code)
 	}
 	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":8000,"adopter":false}`); w.Code != 200 || s.Servers[0].Client.Config().InScope(8000) {
@@ -1283,5 +1288,115 @@ func TestPasswordChange(t *testing.T) {
 	again, err := OpenAccounts(filepath.Dir(s.Accounts.path)) // enregistré : vrai aussi après un redémarrage
 	if err != nil || again.Check("alex", "exemple-nouveau-2", "192.0.2.1") != nil {
 		t.Fatalf("nouveau mot de passe non enregistré : %v", err)
+	}
+}
+
+// TestOutPoolVMs : VM hors du pool de VM Factory : présentées à part, adoptables seulement au niveau « toutes », jamais
+// supprimables ; conteneurs ignorés ; adoption oubliée si la VM disparaît (numéro réutilisable par une autre VM).
+func TestOutPoolVMs(t *testing.T) {
+	const id, secret = "vmfactory@pve!demo", "00000000-0000-0000-0000-000000000000"
+	fake := fauxpve.New(id, secret)
+	fake.Lag, fake.AgentIP = 0, 0
+	fake.AddGuest(fauxpve.VM{VMID: 8050, Name: "dans-la-plage", Pool: "autre", Status: "running"}) // numéro dans la plage, autre pool
+	fake.AddGuest(fauxpve.VM{VMID: 106, Name: "conteneur", Status: "running", Type: "lxc"})
+	ts := httptest.NewUnstartedServer(fake)
+	ts.Config.ErrorLog = log.New(io.Discard, "", 0)
+	ts.StartTLS()
+	defer ts.Close()
+	dir := t.TempDir()
+	if err := EnsureDataDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	cfg := pve.Config{Name: "Démo", URL: ts.URL, Node: "pve", Pool: "vmfactory", ISOStorage: "local", VMStorage: "local-lvm",
+		TokenID: id, TokenSecret: secret, Fingerprint: pve.Fingerprint(ts.Certificate().Raw), WANBridge: "vmbr0", VMIDMin: 8000, VMIDMax: 8999}
+	file := filepath.Join(dir, "serveurs", "demo.toml")
+	if err := pve.WriteConfig(file, cfg); err != nil {
+		t.Fatal(err)
+	}
+	servers, _ := LoadServers(dir)
+	acc, _ := OpenAccounts(dir)
+	s := &Server{Accounts: acc, Sessions: NewSessions(time.Hour, time.Hour), Jobs: NewJobs(), Version: "test", DataDir: dir, NoLogin: true, Servers: servers}
+	h := s.Handler()
+	req := func(m, p, b string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(m, p, strings.NewReader(b))
+		r.Host = "127.0.0.1:8443"
+		r.Header.Set("X-VMF", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	type board struct {
+		VMs    []vmRow `json:"vms"`
+		Others []vmRow `json:"autres"`
+	}
+	look := func() (b board) {
+		t.Helper()
+		if err := json.Unmarshal(req("GET", "/api/tableau?srv=demo", "").Body.Bytes(), &b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if b := look(); len(b.VMs) != 2 || len(b.Others) != 2 || b.Others[0].VMID != 100 || b.Others[1].Pool != "autre" {
+		t.Fatalf("présentation : %+v", b)
+	}
+	for _, x := range []string{"100", "8050"} { // non adoptée : intouchable, même si son numéro est dans la plage
+		if w := req("POST", "/api/vm/action", `{"srv":"demo","vmid":`+x+`,"action":"arreter"}`); w.Code != 400 {
+			t.Fatalf("VM %s arrêtée sans adoption : %d", x, w.Code)
+		}
+		if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":`+x+`,"adopter":true}`); w.Code != 403 {
+			t.Fatalf("VM %s adoptée sans le niveau « toutes » : %d", x, w.Code)
+		}
+	}
+	fake.SetLevel("toutes")
+	s.rights(s.list()[0], true)
+	for _, x := range []string{"100", "8050"} {
+		if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":`+x+`,"adopter":true}`); w.Code != 200 {
+			t.Fatalf("adopter %s : %d %s", x, w.Code, w.Body.String())
+		}
+	}
+	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":106,"adopter":true}`); w.Code != 400 {
+		t.Fatalf("conteneur adopté : %d", w.Code)
+	}
+	if b := look(); len(b.VMs) != 4 || len(b.Others) != 0 || b.VMs[0].OutPool || b.VMs[1].OutPool || !b.VMs[2].OutPool || !b.VMs[2].Adopted {
+		t.Fatalf("après adoption : %+v", b)
+	}
+	if w := req("POST", "/api/vm/action", `{"srv":"demo","vmid":100,"action":"supprimer"}`); w.Code != 400 || !strings.Contains(w.Body.String(), "bloquée") {
+		t.Fatalf("suppression hors pool : %d %s", w.Code, w.Body.String())
+	}
+	if err := s.list()[0].Client.Destroy(100); err != pve.ErrOutPool {
+		t.Fatalf("Destroy hors pool : %v", err)
+	}
+	if err := s.list()[0].Client.Stop(100); err != nil {
+		t.Fatalf("arrêt d'une VM adoptée : %v", err)
+	}
+	// Suppression activée pour UNE VM adoptée : elle seule devient supprimable ; refusée pour une VM non adoptée ou du pool
+	allow := func(id, on string) int {
+		return req("POST", "/api/serveurs/suppression", `{"srv":"demo","vmid":`+id+`,"activer":`+on+`}`).Code
+	}
+	if allow("8000", "true") != 400 || allow("9001", "true") != 400 || allow("100", "true") != 200 {
+		t.Fatal("activation de la suppression")
+	}
+	if b := look(); !b.VMs[2].DeleteOK || b.VMs[3].DeleteOK {
+		t.Fatalf("suppression activée : %+v", b.VMs)
+	}
+	if allow("100", "false") != 200 || s.list()[0].Client.Destroy(100) != pve.ErrOutPool {
+		t.Fatal("suppression non bloquée de nouveau")
+	}
+	allow("100", "true")
+	allow("8050", "true")
+	req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":8050,"adopter":false}`) // rendue puis reprise : de nouveau bloquée
+	req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":8050,"adopter":true}`)
+	if s.list()[0].Client.Destroy(8050) != pve.ErrOutPool {
+		t.Fatal("VM rendue puis reprise : suppression restée active")
+	}
+	if err := s.list()[0].Client.Destroy(100); err != nil {
+		t.Fatalf("suppression activée : %v", err)
+	}
+	look()
+	if c, _ := pve.LoadConfig(file); c.HasAdopted(100) || !c.HasAdopted(8050) {
+		t.Fatalf("adoptions gardées : %v", c.Adopted)
+	}
+	if w := req("POST", "/api/serveurs/adopter", `{"srv":"demo","vmid":8050,"adopter":false}`); w.Code != 200 || len(look().Others) != 1 {
+		t.Fatalf("rendre : %d", w.Code)
 	}
 }

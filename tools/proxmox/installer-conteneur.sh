@@ -6,7 +6,7 @@
 #
 #   bash vmfactory-conteneur.sh                          installation (questions posées une à une)
 #   bash vmfactory-conteneur.sh --mettre-a-jour <CTID>   mise à jour du conteneur <CTID> (données gardées)
-#   bash vmfactory-conteneur.sh --nom <CTID> <nom>       donne un nom à la page (ex. vmfactory.maison.internal) :
+#   bash vmfactory-conteneur.sh --nom <CTID> <nom>       donne un nom à la page (ex. vmfactory.vmf.internal) :
 #                                                        nouveau certificat, donc NOUVELLE empreinte
 #   bash vmfactory-conteneur.sh --tailscale <CTID>       relie le conteneur à Tailscale (accès à distance,
 #                                                        nœuds sur d'autres réseaux, adresse https://….ts.net)
@@ -292,7 +292,7 @@ case "${1:-}" in
   --nom)
     existing "${2:-}"
     NAME=$(printf '%s' "${3:-}" | tr 'A-Z' 'a-z')
-    valid_name "$NAME" || die "nom invalide : « ${3:-} » (ex. vmfactory.maison.internal : minuscules, chiffres, tirets et points)."
+    valid_name "$NAME" || die "nom invalide : « ${3:-} » (ex. vmfactory.vmf.internal : minuscules, chiffres, tirets et points)."
     step "Nom de la page : $NAME"
     echo "Le certificat est recréé avec ce nom : son EMPREINTE CHANGE, et le navigateur vous redemandera de l'accepter."
     ask OK "Continuer ? (oui/non)" "oui"
@@ -408,13 +408,13 @@ while :; do
   valid_ip "$DNS" && break
   echo "  Adresse invalide (en général, la même que la passerelle)."
 done
-echo "  Facultatif : un nom pour la page (ex. vmfactory.maison.internal). Il faudra le déclarer ensuite dans votre DNS"
+echo "  Facultatif : un nom pour la page (ex. vmfactory.vmf.internal). Il faudra le déclarer ensuite dans votre DNS"
 echo "  (pfSense, Pi-hole, AdGuard…) ou dans le fichier hosts de vos PC. Entrée = pas de nom (adresse seule)."
 while :; do
   ask NAME "Nom de la page" ""
   NAME=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z')
   { [ -z "$NAME" ] || valid_name "$NAME"; } && break
-  echo "  Nom invalide : minuscules, chiffres, tirets et points (ex. vmfactory.maison.internal)."
+  echo "  Nom invalide : minuscules, chiffres, tirets et points (ex. vmfactory.vmf.internal)."
 done
 echo "  Tailscale dans le conteneur : accès à distance par une adresse https://….ts.net (certificat reconnu), et accès"
 echo "  aux nœuds situés sur d'autres réseaux par leur adresse Tailscale. Il faut un compte Tailscale."

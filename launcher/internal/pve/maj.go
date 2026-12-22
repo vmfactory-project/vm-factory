@@ -30,18 +30,31 @@ func (c Config) MajConfig() (Config, bool) {
 	return m, true
 }
 
-// Commandes lancées dans la VM. Les lignes « VMF-… » sont lues par VM Factory ; le reste est le journal d'apt.
+// Commandes lancées dans la VM. Les lignes « VMF-… » sont lues par VM Factory ; le reste est le journal d'apt ou de dnf.
 // ASCII SEULEMENT dans ces scripts (test TestAgentScriptsASCII) : un caractère accentué dans une commande de
 // l'agent invité a bloqué le canal entre Proxmox VE 9.2 et l'agent (17/12 : « got timeout », puis agent perdu
 // jusqu'au redémarrage de la VM).
 // --with-new-pkgs : comme « apt upgrade », installe aussi un nouveau noyau, sans jamais rien désinstaller.
 // DPkg::Lock::Timeout : attend (5 min au plus) qu'une autre installation en cours dans la VM se termine.
 const (
+	// dnfReboot : AlmaLinux, Rocky, Fedora : un redemarrage est-il necessaire ? (code 1 = oui, si la commande existe)
+	dnfReboot = `  if dnf needs-restarting --help >/dev/null 2>&1; then
+    dnf -q needs-restarting -r >/dev/null 2>&1
+    [ $? -eq 1 ] && echo VMF-REDEMARRER
+  fi`
 	checkScript = `# VMF-VERIFIER
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 # apt-get update returns 0 even when no repository answers: its warnings are read instead
 VMF_DEPOTS='^(W|E): (Failed to fetch|Some index files failed|Unable to fetch)|Temporary failure resolving|Could not resolve|Could not connect|Network is unreachable|No route to host|Connection timed out'
-command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
+if ! command -v apt-get >/dev/null 2>&1; then
+  command -v dnf >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
+  out=$(dnf -q --refresh check-update 2>/dev/null); rc=$?
+  # 100 = updates available, 0 = none, anything else = repositories unreachable
+  [ $rc -eq 0 ] || [ $rc -eq 100 ] || echo VMF-ECHEC-UPDATE
+  [ $rc -eq 100 ] && printf '%s\n' "$out" | awk '/^Obsoleting/{exit} NF==3 && $1 ~ /\.(x86_64|noarch|i686|aarch64)$/{print "VMF-PAQUET " $1}'
+` + dnfReboot + `
+  exit 0
+fi
 out=$(apt-get update -q 2>&1) && ! printf '%s\n' "$out" | grep -qE "$VMF_DEPOTS" || echo VMF-ECHEC-UPDATE
 apt-get -s -o Debug::NoLocking=1 --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst /{print "VMF-PAQUET " $2}'
 [ -f /var/run/reboot-required ] && echo VMF-REDEMARRER
@@ -50,7 +63,14 @@ exit 0`
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 # apt-get update returns 0 even when no repository answers: its warnings are read instead
 VMF_DEPOTS='^(W|E): (Failed to fetch|Some index files failed|Unable to fetch)|Temporary failure resolving|Could not resolve|Could not connect|Network is unreachable|No route to host|Connection timed out'
-command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
+if ! command -v apt-get >/dev/null 2>&1; then
+  command -v dnf >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
+  dnf -q --refresh makecache 2>&1 || exit 10
+  dnf -y upgrade
+  rc=$?
+` + dnfReboot + `
+  exit $rc
+fi
 out=$(apt-get -q -o DPkg::Lock::Timeout=300 update 2>&1); rc=$?
 printf '%s\n' "$out"
 [ $rc -eq 0 ] && ! printf '%s\n' "$out" | grep -qE "$VMF_DEPOTS" || exit 10
@@ -69,7 +89,7 @@ const MajDir = "/var/lib/vmfactory-maj"
 // startUpgradeScript : écrit le script de mise à jour dans la VM et le lance comme service détaché (unit : nom unique).
 func startUpgradeScript(unit string) string {
 	return `# VMF-LANCER-MAJ
-command -v apt-get >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
+command -v apt-get >/dev/null 2>&1 || command -v dnf >/dev/null 2>&1 || { echo VMF-SANS-APT; exit 3; }
 d=` + MajDir + `
 mkdir -p "$d" && rm -f "$d/fin" "$d/journal" || exit 4
 cat > "$d/maj.sh" <<'VMF_FIN_DU_SCRIPT'
@@ -101,7 +121,7 @@ type UpdateInfo struct {
 	Packages []string  `json:"paquets"`    // paquets à mettre à jour
 	Reboot   bool      `json:"redemarrer"` // /var/run/reboot-required existe dans la VM
 	System   string    `json:"systeme"`    // ex. « Debian GNU/Linux 13 (trixie) »
-	NoApt    bool      `json:"sans_apt"`   // pas de apt-get dans la VM (pfSense, Windows…)
+	NoApt    bool      `json:"sans_apt"`   // ni apt ni dnf dans la VM (pfSense, Windows…)
 	Warning  string    `json:"avertissement,omitempty"`
 	Checked  time.Time `json:"-"`
 	Log      string    `json:"journal,omitempty"` // fin du journal de la dernière mise à jour
@@ -206,7 +226,7 @@ func agentBusy(err error) bool {
 	return strings.Contains(m, "got timeout") || strings.Contains(m, "QEMU guest agent is not running")
 }
 
-// checkAgent : garde-fou puis vérification que l'agent répond et que le système a apt.
+// checkAgent : garde-fou puis vérification que l'agent répond.
 func (c *Client) checkAgent(vmid int, info *UpdateInfo) error {
 	if _, err := c.owned(vmid); err != nil {
 		return err
@@ -250,7 +270,7 @@ func (c *Client) Upgrade(vmid int, snapshot string, step func(string)) (UpdateIn
 			return info, fmt.Errorf("instantané impossible, mise à jour annulée : %w", err)
 		}
 	}
-	step("apt-get update puis upgrade dans la VM (plusieurs minutes)")
+	step("installation des mises à jour dans la VM (plusieurs minutes)")
 	code, out, err := c.upgradeDetached(vmid)
 	info.Log = tail(out, 15)
 	if err != nil {
@@ -258,13 +278,13 @@ func (c *Client) Upgrade(vmid int, snapshot string, step func(string)) (UpdateIn
 	}
 	parseMarkers(out, &info)
 	if info.NoApt {
-		return info, fmt.Errorf("pas d'apt-get dans cette VM : mise à jour impossible par VM Factory")
+		return info, fmt.Errorf("ni apt ni dnf dans cette VM : mise à jour impossible par VM Factory")
 	}
 	if code == 10 {
 		return info, fmt.Errorf("dépôts injoignables (VM sans accès Internet ?) : rien n'a été installé")
 	}
 	if code != 0 {
-		return info, fmt.Errorf("apt-get upgrade en échec (code %d) : voir le journal", code)
+		return info, fmt.Errorf("mise à jour en échec (code %d) : voir le journal", code)
 	}
 	return info, nil
 }
