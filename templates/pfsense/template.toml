@@ -1,0 +1,32 @@
+id = "pfsense"
+name = "pfSense CE (pare-feu / routeur)"
+name_en = "pfSense CE (firewall / router)"
+description = "WAN en NAT + trois réseaux internes (lan_client, lan_server, lan_dmz). Configuré automatiquement au 1er démarrage."
+description_en = "WAN in NAT + three internal networks (lan_client, lan_server, lan_dmz). Configured automatically at first start."
+os = "freebsd"
+role = "router"
+builder = "pfsense"
+user = "admin"
+password = "pfsense"
+# Version de l'agent labinit.sh de l'image (2 : modifications ponctuelles après la création, ex. relais DHCP).
+# Recopiée dans meta.json à la publication : ne concerne que les images publiées APRÈS ce changement.
+agent = 2
+notes = "Interface web : https://<passerelle du réseau lan_server> — admin / pfsense (changeable au lancement)."
+notes_en = "Web interface: https://<gateway of lan_server> — admin / pfsense (can be changed at launch)."
+
+[hw]
+cpus = 2
+memory_mb = 1024
+disk_gb = 10
+nic_model = "e1000"
+max_nics = 4
+vbox_ostype = "FreeBSD_64"
+vmware_guestos = "freebsd-64"
+
+[iso]
+kind = "file"
+path = "pfSense-CE-installer.iso"
+help = "Téléchargez pfSense CE (AMD64, ISO) sur netgate.com, décompressez le .gz et placez-le dans isos/pfSense-CE-installer.iso"
+
+[build]
+zfs = "false"      # UFS : plus simple et plus léger pour un TP

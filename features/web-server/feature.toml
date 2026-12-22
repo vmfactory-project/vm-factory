@@ -1,0 +1,5 @@
+name = "Serveur web"
+name_en = "Web server"
+description = "IIS avec une page d'accueil indiquant le nom et l'IP de la machine. Idéal pour la DMZ."
+description_en = "IIS with a home page showing the machine's name and IP. Ideal for the DMZ."
+kinds = ["server"]   # pas sur un poste client (template « client », ex. Windows 11)

@@ -1,0 +1,8 @@
+name = "Serveur FTP (vsftpd)"
+name_en = "FTP server (vsftpd)"
+description = "Installe vsftpd : connexion avec les comptes de la VM, chacun enfermé dans son dossier personnel, mode passif sur les ports 40000 à 40100."
+description_en = "Installs vsftpd: login with the VM's accounts, each locked in their home folder, passive mode on ports 40000 to 40100."
+version = "1.0"
+duration = "1 min"
+message = "Serveur FTP prêt : ftp://{ip}/ avec un compte de la VM (ex. labo). Ports 21 et 40000 à 40100."
+message_en = "FTP server ready: ftp://{ip}/ with an account of the VM (e.g. labo). Ports 21 and 40000 to 40100."
